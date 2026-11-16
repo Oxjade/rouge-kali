@@ -135,6 +135,22 @@ To actually execute the first runnable action (authorized testing only):
 python3 -m orchestrator.orchestrate --run --authorized
 ```
 
+### Autonomous loop
+
+`orchestrator/autoloop.py` runs the full cycle — **plan → execute → parse →
+merge → re-plan** — until it converges, instead of one action at a time. It also
+pulls in the engines automatically: as new services appear it runs `cveintel`,
+and with `--src` it runs the `codegraph` taint pass. So a bug no longer gets
+missed just because a step didn't get run by hand. Dry-run by default; passive
+steps need `--run`, intrusive steps need `--authorized`; `scope:"out"` is never
+touched, and a seen-set stops it looping on the same action.
+
+```bash
+python3 -m orchestrator.autoloop                       # dry-run plan preview
+python3 -m orchestrator.autoloop --run                 # autonomous, passive only
+python3 -m orchestrator.autoloop --run --authorized --src /path/to/code
+```
+
 Safe (passive) actions need only `--run`; intrusive actions additionally require
 `--authorized` or they are skipped with a notice.
 
@@ -262,14 +278,13 @@ component responsibilities.
 
 ## Roadmap
 
-- **Deeper code-graph.** The Python + Rust code-graph layer ships (see above);
-  next is broader language coverage and inter-procedural taint across files/modules,
-  plus tying `cve` nodes to the concrete vulnerable call paths.
-- **More parsers.** Broaden registry coverage (katana, dalfox, netexec,
-  bloodhound, …) with first-class parsers so more tool output flows into the
-  graph automatically.
-- **Autonomous exploit gating.** Richer policy around the `--authorized` model:
-  per-tool and per-scope authorization, rate limits, approval prompts, and an
-  audit log, so higher-autonomy loops stay safe and reviewable.
+- **Deeper code-graph.** Python (incl. **cross-module / inter-file taint**) and
+  Rust ship; next is more languages and tying `cve` nodes to concrete call paths.
+- **More parsers.** nmap/httpx/nuclei/ffuf plus **subfinder, masscan, whatweb,
+  gobuster, katana, trufflehog** ship; broaden further (dalfox, netexec,
+  bloodhound, …) so still more tool output flows into the graph automatically.
+- **Autonomous loop ships** (`orchestrator/autoloop.py`). Next: richer policy
+  around `--authorized` — per-tool/per-scope authorization, rate limits, approval
+  prompts and an audit log, so higher-autonomy loops stay safe and reviewable.
 - **Chaining.** Use `chains-to` / `pivots-to` edges to let the planner reason
   about multi-step attack paths rather than single next actions.

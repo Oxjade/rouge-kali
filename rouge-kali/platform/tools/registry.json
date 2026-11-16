@@ -7,8 +7,14 @@
       "invocation": "nmap -sV -oX {outfile} {target}",
       "output_format": "xml",
       "parser": "nmap",
-      "produces": ["host", "service", "port"],
-      "consumes": ["host"],
+      "produces": [
+        "host",
+        "service",
+        "port"
+      ],
+      "consumes": [
+        "host"
+      ],
       "safe": true
     },
     {
@@ -17,9 +23,14 @@
       "binary": "masscan",
       "invocation": "masscan -p1-65535 --rate 1000 -oX {outfile} {target}",
       "output_format": "xml",
-      "parser": null,
-      "produces": ["host", "port"],
-      "consumes": ["host"],
+      "parser": "masscan",
+      "produces": [
+        "host",
+        "port"
+      ],
+      "consumes": [
+        "host"
+      ],
       "safe": false
     },
     {
@@ -29,8 +40,12 @@
       "invocation": "naabu -host {target} -json -o {outfile}",
       "output_format": "json",
       "parser": null,
-      "produces": ["port"],
-      "consumes": ["host"],
+      "produces": [
+        "port"
+      ],
+      "consumes": [
+        "host"
+      ],
       "safe": false
     },
     {
@@ -39,9 +54,14 @@
       "binary": "subfinder",
       "invocation": "subfinder -d {target} -oJ -o {outfile}",
       "output_format": "jsonl",
-      "parser": null,
-      "produces": ["subdomain", "domain"],
-      "consumes": ["domain"],
+      "parser": "subfinder",
+      "produces": [
+        "subdomain",
+        "domain"
+      ],
+      "consumes": [
+        "domain"
+      ],
       "safe": true
     },
     {
@@ -51,8 +71,14 @@
       "invocation": "amass enum -passive -d {target} -json {outfile}",
       "output_format": "jsonl",
       "parser": null,
-      "produces": ["subdomain", "domain", "host"],
-      "consumes": ["domain"],
+      "produces": [
+        "subdomain",
+        "domain",
+        "host"
+      ],
+      "consumes": [
+        "domain"
+      ],
       "safe": true
     },
     {
@@ -62,8 +88,12 @@
       "invocation": "assetfinder --subs-only {target} > {outfile}",
       "output_format": "text",
       "parser": null,
-      "produces": ["subdomain"],
-      "consumes": ["domain"],
+      "produces": [
+        "subdomain"
+      ],
+      "consumes": [
+        "domain"
+      ],
       "safe": true
     },
     {
@@ -73,8 +103,14 @@
       "invocation": "dnsx -l {target} -json -o {outfile}",
       "output_format": "jsonl",
       "parser": null,
-      "produces": ["host", "subdomain"],
-      "consumes": ["subdomain", "domain"],
+      "produces": [
+        "host",
+        "subdomain"
+      ],
+      "consumes": [
+        "subdomain",
+        "domain"
+      ],
       "safe": true
     },
     {
@@ -84,8 +120,14 @@
       "invocation": "dnsrecon -d {target} -j {outfile}",
       "output_format": "json",
       "parser": null,
-      "produces": ["host", "subdomain", "domain"],
-      "consumes": ["domain"],
+      "produces": [
+        "host",
+        "subdomain",
+        "domain"
+      ],
+      "consumes": [
+        "domain"
+      ],
       "safe": true
     },
     {
@@ -95,8 +137,14 @@
       "invocation": "theHarvester -d {target} -b all -f {outfile}",
       "output_format": "json",
       "parser": null,
-      "produces": ["domain", "subdomain", "user"],
-      "consumes": ["domain"],
+      "produces": [
+        "domain",
+        "subdomain",
+        "user"
+      ],
+      "consumes": [
+        "domain"
+      ],
       "safe": true
     },
     {
@@ -106,8 +154,14 @@
       "invocation": "shodan host {target} -O {outfile}",
       "output_format": "json",
       "parser": null,
-      "produces": ["host", "service", "port"],
-      "consumes": ["host"],
+      "produces": [
+        "host",
+        "service",
+        "port"
+      ],
+      "consumes": [
+        "host"
+      ],
       "safe": true
     },
     {
@@ -117,8 +171,15 @@
       "invocation": "httpx -l {target} -json -o {outfile}",
       "output_format": "jsonl",
       "parser": "httpx",
-      "produces": ["endpoint", "service"],
-      "consumes": ["host", "subdomain", "domain"],
+      "produces": [
+        "endpoint",
+        "service"
+      ],
+      "consumes": [
+        "host",
+        "subdomain",
+        "domain"
+      ],
       "safe": true
     },
     {
@@ -127,9 +188,14 @@
       "binary": "whatweb",
       "invocation": "whatweb --log-json={outfile} {target}",
       "output_format": "json",
-      "parser": null,
-      "produces": ["endpoint", "finding"],
-      "consumes": ["endpoint"],
+      "parser": "whatweb",
+      "produces": [
+        "endpoint",
+        "finding"
+      ],
+      "consumes": [
+        "endpoint"
+      ],
       "safe": true
     },
     {
@@ -139,8 +205,12 @@
       "invocation": "wafw00f {target} -o {outfile} -f json",
       "output_format": "json",
       "parser": null,
-      "produces": ["finding"],
-      "consumes": ["endpoint"],
+      "produces": [
+        "finding"
+      ],
+      "consumes": [
+        "endpoint"
+      ],
       "safe": true
     },
     {
@@ -150,8 +220,12 @@
       "invocation": "whois {target} > {outfile}",
       "output_format": "text",
       "parser": null,
-      "produces": ["domain"],
-      "consumes": ["domain"],
+      "produces": [
+        "domain"
+      ],
+      "consumes": [
+        "domain"
+      ],
       "safe": true
     },
     {
@@ -161,8 +235,13 @@
       "invocation": "dig +noall +answer {target} > {outfile}",
       "output_format": "text",
       "parser": null,
-      "produces": ["host"],
-      "consumes": ["domain", "subdomain"],
+      "produces": [
+        "host"
+      ],
+      "consumes": [
+        "domain",
+        "subdomain"
+      ],
       "safe": true
     },
     {
@@ -172,8 +251,12 @@
       "invocation": "gowitness scan file -f {target} --write-jsonl --write-jsonl-file {outfile}",
       "output_format": "jsonl",
       "parser": null,
-      "produces": ["endpoint"],
-      "consumes": ["endpoint"],
+      "produces": [
+        "endpoint"
+      ],
+      "consumes": [
+        "endpoint"
+      ],
       "safe": true
     },
     {
@@ -183,8 +266,12 @@
       "invocation": "ffuf -u {target}/FUZZ -w /usr/share/wordlists/dirb/common.txt -of json -o {outfile}",
       "output_format": "json",
       "parser": "ffuf",
-      "produces": ["endpoint"],
-      "consumes": ["endpoint"],
+      "produces": [
+        "endpoint"
+      ],
+      "consumes": [
+        "endpoint"
+      ],
       "safe": false
     },
     {
@@ -193,9 +280,13 @@
       "binary": "gobuster",
       "invocation": "gobuster dir -u {target} -w /usr/share/wordlists/dirb/common.txt -o {outfile}",
       "output_format": "text",
-      "parser": null,
-      "produces": ["endpoint"],
-      "consumes": ["endpoint"],
+      "parser": "gobuster",
+      "produces": [
+        "endpoint"
+      ],
+      "consumes": [
+        "endpoint"
+      ],
       "safe": false
     },
     {
@@ -205,8 +296,12 @@
       "invocation": "feroxbuster -u {target} -w /usr/share/wordlists/dirb/common.txt --json -o {outfile}",
       "output_format": "jsonl",
       "parser": null,
-      "produces": ["endpoint"],
-      "consumes": ["endpoint"],
+      "produces": [
+        "endpoint"
+      ],
+      "consumes": [
+        "endpoint"
+      ],
       "safe": false
     },
     {
@@ -216,8 +311,12 @@
       "invocation": "dirsearch -u {target} --format=json -o {outfile}",
       "output_format": "json",
       "parser": null,
-      "produces": ["endpoint"],
-      "consumes": ["endpoint"],
+      "produces": [
+        "endpoint"
+      ],
+      "consumes": [
+        "endpoint"
+      ],
       "safe": false
     },
     {
@@ -227,8 +326,12 @@
       "invocation": "nikto -h {target} -Format json -output {outfile}",
       "output_format": "json",
       "parser": null,
-      "produces": ["finding"],
-      "consumes": ["endpoint"],
+      "produces": [
+        "finding"
+      ],
+      "consumes": [
+        "endpoint"
+      ],
       "safe": false
     },
     {
@@ -238,8 +341,13 @@
       "invocation": "wpscan --url {target} -f json -o {outfile}",
       "output_format": "json",
       "parser": null,
-      "produces": ["finding", "cve"],
-      "consumes": ["endpoint"],
+      "produces": [
+        "finding",
+        "cve"
+      ],
+      "consumes": [
+        "endpoint"
+      ],
       "safe": false
     },
     {
@@ -248,9 +356,14 @@
       "binary": "katana",
       "invocation": "katana -u {target} -jsonl -o {outfile}",
       "output_format": "jsonl",
-      "parser": null,
-      "produces": ["endpoint", "parameter"],
-      "consumes": ["endpoint"],
+      "parser": "katana",
+      "produces": [
+        "endpoint",
+        "parameter"
+      ],
+      "consumes": [
+        "endpoint"
+      ],
       "safe": true
     },
     {
@@ -260,8 +373,12 @@
       "invocation": "arjun -u {target} -oJ {outfile}",
       "output_format": "json",
       "parser": null,
-      "produces": ["parameter"],
-      "consumes": ["endpoint"],
+      "produces": [
+        "parameter"
+      ],
+      "consumes": [
+        "endpoint"
+      ],
       "safe": false
     },
     {
@@ -271,8 +388,15 @@
       "invocation": "nuclei -l {target} -jsonl -o {outfile}",
       "output_format": "jsonl",
       "parser": "nuclei",
-      "produces": ["finding", "cve"],
-      "consumes": ["endpoint", "host", "service"],
+      "produces": [
+        "finding",
+        "cve"
+      ],
+      "consumes": [
+        "endpoint",
+        "host",
+        "service"
+      ],
       "safe": false
     },
     {
@@ -282,8 +406,12 @@
       "invocation": "sslscan --xml={outfile} {target}",
       "output_format": "xml",
       "parser": null,
-      "produces": ["finding"],
-      "consumes": ["service"],
+      "produces": [
+        "finding"
+      ],
+      "consumes": [
+        "service"
+      ],
       "safe": true
     },
     {
@@ -293,8 +421,12 @@
       "invocation": "testssl.sh --jsonfile {outfile} {target}",
       "output_format": "json",
       "parser": null,
-      "produces": ["finding"],
-      "consumes": ["service"],
+      "produces": [
+        "finding"
+      ],
+      "consumes": [
+        "service"
+      ],
       "safe": true
     },
     {
@@ -304,8 +436,15 @@
       "invocation": "nmap --script vuln -oX {outfile} {target}",
       "output_format": "xml",
       "parser": "nmap",
-      "produces": ["finding", "service", "host"],
-      "consumes": ["host", "service"],
+      "produces": [
+        "finding",
+        "service",
+        "host"
+      ],
+      "consumes": [
+        "host",
+        "service"
+      ],
       "safe": false
     },
     {
@@ -315,8 +454,14 @@
       "invocation": "enum4linux-ng -A -oJ {outfile} {target}",
       "output_format": "json",
       "parser": null,
-      "produces": ["user", "finding"],
-      "consumes": ["host", "service"],
+      "produces": [
+        "user",
+        "finding"
+      ],
+      "consumes": [
+        "host",
+        "service"
+      ],
       "safe": true
     },
     {
@@ -326,8 +471,13 @@
       "invocation": "smbmap -H {target} --output {outfile}",
       "output_format": "text",
       "parser": null,
-      "produces": ["finding"],
-      "consumes": ["host", "service"],
+      "produces": [
+        "finding"
+      ],
+      "consumes": [
+        "host",
+        "service"
+      ],
       "safe": false
     },
     {
@@ -337,8 +487,13 @@
       "invocation": "trivy image --format json -o {outfile} {target}",
       "output_format": "json",
       "parser": null,
-      "produces": ["cve", "finding"],
-      "consumes": ["host"],
+      "produces": [
+        "cve",
+        "finding"
+      ],
+      "consumes": [
+        "host"
+      ],
       "safe": true
     },
     {
@@ -348,8 +503,13 @@
       "invocation": "sqlmap -u {target} --batch --output-dir={outfile}",
       "output_format": "text",
       "parser": null,
-      "produces": ["finding"],
-      "consumes": ["endpoint", "parameter"],
+      "produces": [
+        "finding"
+      ],
+      "consumes": [
+        "endpoint",
+        "parameter"
+      ],
       "safe": false
     },
     {
@@ -359,8 +519,13 @@
       "invocation": "commix --url {target} --batch --output-dir={outfile}",
       "output_format": "text",
       "parser": null,
-      "produces": ["finding"],
-      "consumes": ["endpoint", "parameter"],
+      "produces": [
+        "finding"
+      ],
+      "consumes": [
+        "endpoint",
+        "parameter"
+      ],
       "safe": false
     },
     {
@@ -370,8 +535,13 @@
       "invocation": "dalfox url {target} -o {outfile} --format json",
       "output_format": "json",
       "parser": null,
-      "produces": ["finding"],
-      "consumes": ["endpoint", "parameter"],
+      "produces": [
+        "finding"
+      ],
+      "consumes": [
+        "endpoint",
+        "parameter"
+      ],
       "safe": false
     },
     {
@@ -381,8 +551,13 @@
       "invocation": "xsstrike -u {target} --log-file {outfile}",
       "output_format": "text",
       "parser": null,
-      "produces": ["finding"],
-      "consumes": ["endpoint", "parameter"],
+      "produces": [
+        "finding"
+      ],
+      "consumes": [
+        "endpoint",
+        "parameter"
+      ],
       "safe": false
     },
     {
@@ -392,8 +567,15 @@
       "invocation": "msfconsole -q -x 'spool {outfile}; use {target}; run; exit'",
       "output_format": "text",
       "parser": null,
-      "produces": ["finding", "credential"],
-      "consumes": ["service", "cve", "finding"],
+      "produces": [
+        "finding",
+        "credential"
+      ],
+      "consumes": [
+        "service",
+        "cve",
+        "finding"
+      ],
       "safe": false
     },
     {
@@ -403,8 +585,14 @@
       "invocation": "searchsploit --json {target} > {outfile}",
       "output_format": "json",
       "parser": null,
-      "produces": ["cve", "finding"],
-      "consumes": ["service", "cve"],
+      "produces": [
+        "cve",
+        "finding"
+      ],
+      "consumes": [
+        "service",
+        "cve"
+      ],
       "safe": true
     },
     {
@@ -415,7 +603,9 @@
       "output_format": "binary",
       "parser": null,
       "produces": [],
-      "consumes": ["finding"],
+      "consumes": [
+        "finding"
+      ],
       "safe": false
     },
     {
@@ -425,8 +615,13 @@
       "invocation": "hydra -L users.txt -P pass.txt {target} -o {outfile} -b json",
       "output_format": "json",
       "parser": null,
-      "produces": ["credential"],
-      "consumes": ["service", "host"],
+      "produces": [
+        "credential"
+      ],
+      "consumes": [
+        "service",
+        "host"
+      ],
       "safe": false
     },
     {
@@ -436,8 +631,13 @@
       "invocation": "medusa -H hosts.txt -U users.txt -P pass.txt -M {target} -O {outfile}",
       "output_format": "text",
       "parser": null,
-      "produces": ["credential"],
-      "consumes": ["service", "host"],
+      "produces": [
+        "credential"
+      ],
+      "consumes": [
+        "service",
+        "host"
+      ],
       "safe": false
     },
     {
@@ -447,8 +647,12 @@
       "invocation": "john --format=raw-md5 --pot={outfile} {target}",
       "output_format": "text",
       "parser": null,
-      "produces": ["credential"],
-      "consumes": ["hash"],
+      "produces": [
+        "credential"
+      ],
+      "consumes": [
+        "hash"
+      ],
       "safe": true
     },
     {
@@ -458,8 +662,12 @@
       "invocation": "hashcat -m 0 -a 0 {target} rockyou.txt --outfile {outfile}",
       "output_format": "text",
       "parser": null,
-      "produces": ["credential"],
-      "consumes": ["hash"],
+      "produces": [
+        "credential"
+      ],
+      "consumes": [
+        "hash"
+      ],
       "safe": true
     },
     {
@@ -469,8 +677,12 @@
       "invocation": "hashid -m -o {outfile} {target}",
       "output_format": "text",
       "parser": null,
-      "produces": ["hash"],
-      "consumes": ["hash"],
+      "produces": [
+        "hash"
+      ],
+      "consumes": [
+        "hash"
+      ],
       "safe": true
     },
     {
@@ -480,8 +692,14 @@
       "invocation": "nxc smb {target} -u users.txt -p pass.txt --log {outfile}",
       "output_format": "text",
       "parser": null,
-      "produces": ["credential", "finding"],
-      "consumes": ["service", "host"],
+      "produces": [
+        "credential",
+        "finding"
+      ],
+      "consumes": [
+        "service",
+        "host"
+      ],
       "safe": false
     },
     {
@@ -491,8 +709,13 @@
       "invocation": "kerbrute userenum -d {target} users.txt -o {outfile}",
       "output_format": "text",
       "parser": null,
-      "produces": ["user"],
-      "consumes": ["domain", "host"],
+      "produces": [
+        "user"
+      ],
+      "consumes": [
+        "domain",
+        "host"
+      ],
       "safe": false
     },
     {
@@ -501,9 +724,16 @@
       "binary": "trufflehog",
       "invocation": "trufflehog git {target} --json > {outfile}",
       "output_format": "jsonl",
-      "parser": null,
-      "produces": ["credential", "token", "finding"],
-      "consumes": ["endpoint", "domain"],
+      "parser": "trufflehog",
+      "produces": [
+        "credential",
+        "token",
+        "finding"
+      ],
+      "consumes": [
+        "endpoint",
+        "domain"
+      ],
       "safe": true
     },
     {
@@ -513,8 +743,13 @@
       "invocation": "linpeas.sh -a > {outfile}",
       "output_format": "text",
       "parser": null,
-      "produces": ["finding", "credential"],
-      "consumes": ["host"],
+      "produces": [
+        "finding",
+        "credential"
+      ],
+      "consumes": [
+        "host"
+      ],
       "safe": false
     },
     {
@@ -524,8 +759,15 @@
       "invocation": "bloodhound-python -d {target} -c All --zip --outputdir {outfile}",
       "output_format": "json",
       "parser": null,
-      "produces": ["user", "host", "finding"],
-      "consumes": ["domain", "credential"],
+      "produces": [
+        "user",
+        "host",
+        "finding"
+      ],
+      "consumes": [
+        "domain",
+        "credential"
+      ],
       "safe": false
     },
     {
@@ -535,8 +777,13 @@
       "invocation": "mimikatz 'sekurlsa::logonpasswords' 'exit' > {outfile}",
       "output_format": "text",
       "parser": null,
-      "produces": ["credential", "hash"],
-      "consumes": ["host"],
+      "produces": [
+        "credential",
+        "hash"
+      ],
+      "consumes": [
+        "host"
+      ],
       "safe": false
     },
     {
@@ -546,8 +793,14 @@
       "invocation": "lsassy -d {target} -u user -p pass --json {outfile}",
       "output_format": "json",
       "parser": null,
-      "produces": ["credential", "hash"],
-      "consumes": ["host", "credential"],
+      "produces": [
+        "credential",
+        "hash"
+      ],
+      "consumes": [
+        "host",
+        "credential"
+      ],
       "safe": false
     },
     {
@@ -557,8 +810,12 @@
       "invocation": "pspy -f > {outfile}",
       "output_format": "text",
       "parser": null,
-      "produces": ["finding"],
-      "consumes": ["host"],
+      "produces": [
+        "finding"
+      ],
+      "consumes": [
+        "host"
+      ],
       "safe": true
     }
   ]

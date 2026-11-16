@@ -3,15 +3,26 @@
 Pipeline
 --------
 1. Walk ``*.py`` under a root, parse each with ``ast``.
-2. Emit a ``source_function`` node per function/method.
+2. Emit a ``source_function`` node per function/method and build a PROJECT-WIDE
+   symbol table (module dotted name -> functions / classes / import bindings).
 3. Build the CALL GRAPH: edges source_function -> source_function rel ``calls``.
+   Calls are resolved statically: lexically-scoped local defs, ``self.m()``,
+   ``from mod import f`` / ``import mod`` (+ aliases, relative imports and
+   re-exports) across files. A cross-file call that cannot be resolved through
+   an import is left out (no guessing by bare name across files).
 4. Detect SINKS (schema_ext.SINKS): a dangerous call site becomes a ``sink`` node
    plus an edge source_function -> sink rel ``reaches``.
-5. TAINT heuristic: if a sink's argument derives from the enclosing function's
-   PARAMETERS, and that function is an entry (or is reachable from an entry via
-   ``calls`` edges), ALSO emit an ``unconfirmed`` ``finding`` node with an edge
+5. TAINT: if a sink's argument derives from the enclosing function's PARAMETERS,
+   and that function is an entry (or is reachable from an entry via ``calls``
+   edges), ALSO emit an ``unconfirmed`` ``finding`` node with an edge
    finding -> sink rel ``affects``. This is the "untrusted input reaches RCE sink"
    signal; the rce/verify.py oracle confirms it later.
+6. CROSS-MODULE TAINT TRACE: starting from every entry function's parameters,
+   taint is propagated through resolved calls (argument -> callee parameter),
+   across files, bounded by ``_MAX_TAINT_DEPTH`` and a visited-set. The trace
+   that reaches a sink is recorded on the finding (``evidence`` names the entry
+   point, the call chain and the sink location; ``props.path`` lists the
+   function ids).
 
 Every emitted node sets ``source_tool`` to ``"codegraph"``.
 
@@ -28,6 +39,11 @@ SOURCE_TOOL = "codegraph"
 # Decorator dotted-name suffixes that mark a function as a request handler
 # (and therefore an entry point where arguments are attacker-controlled).
 _ROUTE_DECORATOR_SUFFIXES = ("route", "get", "post", "put", "delete", "patch")
+
+# Bounds for the inter-procedural taint trace (keeps it cheap and terminating).
+_MAX_TAINT_DEPTH = 12          # max call-chain length followed from an entry
+_MAX_STATES_PER_ENTRY = 2000   # max (function, tainted-params) states per entry
+_MAX_REEXPORT_DEPTH = 5        # max ``from x import y`` re-export hops followed
 
 
 # ---------------------------------------------------------------------------
@@ -110,14 +126,17 @@ def _is_entry(func_node, is_toplevel):
     return False
 
 
-def _tainted_names(func_node):
+def _tainted_names(func_node, seed=None):
     """Names within ``func_node`` that derive from its parameters.
+
+    ``seed`` (optional) restricts the starting set to those parameter names
+    (used by the inter-procedural trace); default is every parameter.
 
     Starts from the parameter names and grows the set across simple assignments
     ``x = <expr involving a tainted name>`` with a couple of fixed-point passes.
     Conservative: only direct name flow, no attribute/field tracking.
     """
-    tainted = set(_func_arg_names(func_node))
+    tainted = set(_func_arg_names(func_node)) if seed is None else set(seed)
 
     assigns = []  # (target_names, names_used_in_value)
     for child in _walk_within_function(func_node):
@@ -228,9 +247,11 @@ def _snippet(src, node):
 # Function collection
 # ---------------------------------------------------------------------------
 class _FuncInfo(object):
-    __slots__ = ("id", "name", "relpath", "line", "args", "is_entry", "node")
+    __slots__ = ("id", "name", "relpath", "line", "args", "is_entry", "node",
+                 "module", "cls", "parent", "kind", "strong_entry")
 
-    def __init__(self, fid, name, relpath, line, args, is_entry, node):
+    def __init__(self, fid, name, relpath, line, args, is_entry, node,
+                 module=None, cls=None, parent=None, kind="function"):
         self.id = fid
         self.name = name
         self.relpath = relpath
@@ -238,17 +259,35 @@ class _FuncInfo(object):
         self.args = args
         self.is_entry = is_entry
         self.node = node
+        self.module = module      # _ModuleInfo the function lives in
+        self.cls = cls            # enclosing class name if a method, else None
+        self.parent = parent      # enclosing _FuncInfo if nested, else None
+        self.kind = kind          # "function" | "method" | "static" | "class"
+        # a "real" request-handler-looking entry (vs. merely module-level)
+        self.strong_entry = (
+            _is_route_decorated(node) or name == "main"
+            or name.startswith("handle") or name.startswith("view"))
 
 
-def _collect_functions(tree, relpath):
+def _method_kind(func_node):
+    for dec in func_node.decorator_list:
+        name = _dotted_name(dec.func if isinstance(dec, ast.Call) else dec)
+        if name == "staticmethod":
+            return "static"
+        if name == "classmethod":
+            return "class"
+    return "method"
+
+
+def _collect_functions(tree, relpath, module=None):
     """Walk a module tree; return a list of _FuncInfo for every function/method."""
     out = []
 
-    def _visit(node, is_toplevel):
+    def _visit(node, is_toplevel, cls, parent):
         for child in node.body:
             if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 fid = "source_function:{}:{}:{}".format(relpath, child.name, child.lineno)
-                out.append(_FuncInfo(
+                fi = _FuncInfo(
                     fid=fid,
                     name=child.name,
                     relpath=relpath,
@@ -256,15 +295,265 @@ def _collect_functions(tree, relpath):
                     args=_func_arg_names(child),
                     is_entry=_is_entry(child, is_toplevel),
                     node=child,
-                ))
+                    module=module,
+                    cls=cls,
+                    parent=parent,
+                    kind=_method_kind(child) if cls else "function",
+                )
+                out.append(fi)
                 # Descend into the function body (nested funcs are not top-level).
-                _visit(child, is_toplevel=False)
+                _visit(child, is_toplevel=False, cls=None, parent=fi)
             elif isinstance(child, ast.ClassDef):
                 # Methods are not module-level entries unless route-decorated/named.
-                _visit(child, is_toplevel=False)
+                _visit(child, is_toplevel=False, cls=child.name, parent=parent)
 
-    _visit(tree, is_toplevel=True)
+    _visit(tree, is_toplevel=True, cls=None, parent=None)
     return out
+
+
+# ---------------------------------------------------------------------------
+# Project-wide symbol table + call resolution
+# ---------------------------------------------------------------------------
+class _ModuleInfo(object):
+    """Per-file symbol table: definitions and import bindings of one module."""
+    __slots__ = ("relpath", "name", "is_pkg", "funcs", "methods", "nested",
+                 "by_name", "imports")
+
+    def __init__(self, relpath):
+        self.relpath = relpath
+        parts = relpath[:-3].replace("\\", "/").split("/")
+        self.is_pkg = parts[-1] == "__init__"
+        if self.is_pkg:
+            parts = parts[:-1]
+        self.name = ".".join(parts)   # dotted module name relative to root
+        self.funcs = {}     # top-level function name -> _FuncInfo
+        self.methods = {}   # (class name, method name) -> _FuncInfo
+        self.nested = {}    # (parent function id, name) -> _FuncInfo
+        self.by_name = {}   # bare name -> [_FuncInfo]  (same-file fallback)
+        # local binding -> ("module", dotted) | ("symbol", dotted module, name)
+        self.imports = {}
+
+    def add_function(self, fi):
+        self.by_name.setdefault(fi.name, []).append(fi)
+        if fi.cls is not None:
+            self.methods.setdefault((fi.cls, fi.name), fi)
+        elif fi.parent is not None:
+            self.nested.setdefault((fi.parent.id, fi.name), fi)
+        else:
+            self.funcs[fi.name] = fi   # last definition wins, as at runtime
+
+    def collect_imports(self, tree):
+        """Record import bindings (module-level and function-local alike)."""
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.asname:
+                        self.imports[alias.asname] = ("module", alias.name)
+                    else:
+                        # ``import a.b.c`` binds ``a``; ``a.b.c.f`` resolves by prefix.
+                        head = alias.name.split(".", 1)[0]
+                        self.imports.setdefault(head, ("module", head))
+            elif isinstance(node, ast.ImportFrom):
+                base = self._from_base(node)
+                if base is None:
+                    continue
+                for alias in node.names:
+                    if alias.name == "*":
+                        self.imports.setdefault("*", []).append(base)
+                    else:
+                        self.imports[alias.asname or alias.name] = (
+                            "symbol", base, alias.name)
+
+    def _from_base(self, node):
+        """Absolute dotted module named by a ``from X import ...`` statement."""
+        if not node.level:
+            return node.module
+        pkg = self.name.split(".") if self.name else []
+        if not self.is_pkg:
+            pkg = pkg[:-1]
+        up = node.level - 1
+        if up > len(pkg):
+            return None
+        if up:
+            pkg = pkg[:-up]
+        if node.module:
+            pkg = pkg + node.module.split(".")
+        return ".".join(pkg)
+
+
+class _Project(object):
+    """All modules under the analysed root, with cross-file symbol resolution."""
+
+    def __init__(self):
+        self.modules = {}     # dotted name -> _ModuleInfo
+        self.by_relpath = {}  # relpath -> _ModuleInfo
+
+    def add(self, mod):
+        self.by_relpath[mod.relpath] = mod
+        self.modules.setdefault(mod.name, mod)
+
+    def find_module(self, dotted):
+        """Module for an absolute dotted name, or None.
+
+        Exact match first. Because ``root`` need not be the import root (it may
+        be a package dir, or a parent of one), fall back to a suffix match in
+        either direction -- but only when it is UNIQUE (no guessing).
+        """
+        if not dotted:
+            return None
+        mod = self.modules.get(dotted)
+        if mod is not None:
+            return mod
+        cands = [m for name, m in self.modules.items()
+                 if name and (name.endswith("." + dotted) or dotted.endswith("." + name))]
+        return cands[0] if len(cands) == 1 else None
+
+    def lookup(self, mod, name, depth=0):
+        """Resolve top-level ``name`` in ``mod`` -> ("func", fi) | ("class", mod,
+        cls) | ("module", mod) | None, following re-exports (bounded)."""
+        if mod is None or depth > _MAX_REEXPORT_DEPTH:
+            return None
+        fi = mod.funcs.get(name)
+        if fi is not None:
+            return ("func", fi)
+        if any(c == name for c, _ in mod.methods):
+            return ("class", mod, name)
+        binding = mod.imports.get(name)
+        if binding is not None:
+            if binding[0] == "module":
+                target = self.find_module(binding[1])
+                return ("module", target) if target is not None else None
+            base = self.find_module(binding[1])
+            if base is not None:
+                hit = self.lookup(base, binding[2], depth + 1)
+                if hit is not None:
+                    return hit
+            # ``from pkg import mod`` where mod is a submodule
+            sub = self.find_module(binding[1] + "." + binding[2])
+            return ("module", sub) if sub is not None else None
+        for base_name in mod.imports.get("*", ()):
+            hit = self.lookup(self.find_module(base_name), name, depth + 1)
+            if hit is not None and hit[0] != "module":
+                return hit
+        return None
+
+    def _as_callee(self, hit, attrs):
+        """Turn a lookup hit + remaining attribute chain into (fi, self_offset)."""
+        while hit is not None:
+            if hit[0] == "func":
+                return (hit[1], 0) if not attrs else None
+            if hit[0] == "class":
+                mod, cls = hit[1], hit[2]
+                if not attrs:                      # Class(...) -> __init__
+                    init = mod.methods.get((cls, "__init__"))
+                    return (init, 1) if init is not None else None
+                if len(attrs) == 1:                # Class.method(...)
+                    m = mod.methods.get((cls, attrs[0]))
+                    if m is None:
+                        return None
+                    return (m, 1 if m.kind == "class" else 0)
+                return None
+            # module: consume one attribute (symbol or submodule)
+            mod = hit[1]
+            if not attrs:
+                return None
+            nxt = self.lookup(mod, attrs[0])
+            if nxt is None:
+                sub = self.find_module(mod.name + "." + attrs[0]) if mod.name else None
+                nxt = ("module", sub) if sub is not None else None
+            hit, attrs = nxt, attrs[1:]
+        return None
+
+    def resolve_call(self, fi, call):
+        """Resolve a call site inside ``fi`` -> list of (callee _FuncInfo, offset).
+
+        ``offset`` is the number of leading callee parameters NOT supplied by the
+        call's arguments (the implicit self/cls). Unresolvable -> [].
+        """
+        mod = fi.module
+        func = call.func
+        dotted = _dotted_name(func)
+        if dotted is None:
+            # e.g. ``foo().bar(x)`` -- only the legacy same-file name match applies.
+            return self._same_file_fallback(mod, func)
+        parts = dotted.split(".")
+        head, attrs = parts[0], parts[1:]
+
+        # self.method(...) / cls.method(...) inside a class
+        if head in ("self", "cls") and len(attrs) == 1:
+            owner = fi
+            while owner is not None and owner.cls is None:
+                owner = owner.parent
+            if owner is not None:
+                m = mod.methods.get((owner.cls, attrs[0]))
+                if m is not None:
+                    return [(m, 0 if m.kind == "static" else 1)]
+            return self._same_file_fallback(mod, func)
+
+        # lexically nested defs: own children, then each enclosing function's
+        if not attrs:
+            scope = fi
+            while scope is not None:
+                nested = mod.nested.get((scope.id, head))
+                if nested is not None:
+                    return [(nested, 0)]
+                scope = scope.parent
+
+        callee = self._as_callee(self.lookup(mod, head), attrs)
+        if callee is not None:
+            return [callee]
+        return self._same_file_fallback(mod, func)
+
+    @staticmethod
+    def _same_file_fallback(mod, func):
+        """Legacy single-file behaviour: match any same-file def by bare name."""
+        base = _base_name(func)
+        out = []
+        for cand in mod.by_name.get(base, ()) if base else ():
+            implicit = cand.cls is not None and cand.kind != "static" \
+                and isinstance(func, ast.Attribute)
+            out.append((cand, 1 if implicit else 0))
+        return out
+
+
+def _names_tainted(expr, tainted):
+    return any(isinstance(n, ast.Name) and n.id in tainted for n in ast.walk(expr))
+
+
+def _tainted_callee_params(call, tainted, callee, offset):
+    """Callee parameter names that receive tainted data at this call site."""
+    a = callee.node.args
+    positional = [x.arg for x in list(getattr(a, "posonlyargs", [])) + list(a.args)]
+    positional = positional[offset:]
+    kw_ok = set(x.arg for x in list(a.args)[max(0, offset - len(getattr(a, "posonlyargs", []))):])
+    kw_ok.update(x.arg for x in a.kwonlyargs)
+    out = set()
+    for i, arg in enumerate(call.args):
+        if isinstance(arg, ast.Starred):
+            if _names_tainted(arg.value, tainted):
+                # unknown spread: every remaining positional slot may be tainted
+                out.update(positional[i:])
+                if a.vararg:
+                    out.add(a.vararg.arg)
+            break  # positions after a *spread are unknowable
+        if not _names_tainted(arg, tainted):
+            continue
+        if i < len(positional):
+            out.add(positional[i])
+        elif a.vararg:
+            out.add(a.vararg.arg)
+    for kw in call.keywords:
+        if not _names_tainted(kw.value, tainted):
+            continue
+        if kw.arg is None:                 # **mapping: may hit any named param
+            out.update(kw_ok)
+            if a.kwarg:
+                out.add(a.kwarg.arg)
+        elif kw.arg in kw_ok:
+            out.add(kw.arg)
+        elif a.kwarg:
+            out.add(a.kwarg.arg)
+    return frozenset(out)
 
 
 # ---------------------------------------------------------------------------
@@ -285,6 +574,63 @@ def _iter_py_files(root):
                 yield full, os.path.relpath(full, root)
 
 
+def _trace_taint(all_funcs, sites):
+    """Inter-procedural taint trace from every entry function's parameters.
+
+    ``sites`` maps function id -> list of (call node, sink_id or None,
+    [(callee, offset), ...]). Returns sink_id -> best path (tuple of _FuncInfo,
+    entry first, sink's enclosing function last).
+    """
+    summaries = {}   # (function id, tainted params) -> (sink ids, next states)
+
+    def _summary(fi, seed):
+        key = (fi.id, seed)
+        hit = summaries.get(key)
+        if hit is None:
+            tainted = _tainted_names(fi.node, seed)
+            sink_ids, nxt = [], []
+            for call, sink_id, callees in sites.get(fi.id, ()):
+                if sink_id is not None and _call_arg_is_tainted(call, tainted):
+                    sink_ids.append(sink_id)
+                for callee, offset in callees:
+                    params = _tainted_callee_params(call, tainted, callee, offset)
+                    if params:
+                        nxt.append((callee, params))
+            hit = summaries[key] = (sink_ids, nxt)
+        return hit
+
+    def _rank(path):
+        # prefer real handlers, then the longest (outermost) chain; stable tiebreak
+        return (path[0].strong_entry, len(path), path[0].id)
+
+    best = {}
+    for entry in all_funcs:
+        if not entry.is_entry or not entry.args:
+            continue
+        visited = set()
+        stack = [(entry, frozenset(entry.args), (entry,))]
+        while stack and len(visited) < _MAX_STATES_PER_ENTRY:
+            fi, seed, path = stack.pop()
+            if (fi.id, seed) in visited:
+                continue  # cycle / already explored with the same taint
+            visited.add((fi.id, seed))
+            sink_ids, nxt = _summary(fi, seed)
+            for sink_id in sink_ids:
+                cur = best.get(sink_id)
+                if cur is None or _rank(path) > _rank(cur):
+                    best[sink_id] = path
+            if len(path) >= _MAX_TAINT_DEPTH:
+                continue
+            for callee, params in nxt:
+                if (callee.id, params) not in visited:
+                    stack.append((callee, params, path + (callee,)))
+    return best
+
+
+def _where(fi):
+    return "{}:{} (line {})".format(fi.relpath, fi.name, fi.line)
+
+
 def analyze_path(root):
     """Analyse Python source under ``root``; return {"nodes": [...], "edges": [...]}.
 
@@ -294,22 +640,27 @@ def analyze_path(root):
     edges = []
 
     all_funcs = []                 # list[_FuncInfo]
-    name_to_ids = {}               # funcname -> set(function ids)  (call-graph)
+    by_id = {}                     # function id -> _FuncInfo
     sources = {}                   # relpath -> source text
+    project = _Project()           # project-wide symbol table
 
     # ---- Pass A: collect every function, emit source_function nodes ----
-    for full, relpath in _iter_py_files(root):
+    for full, relpath in sorted(_iter_py_files(root), key=lambda t: t[1]):
         try:
             with open(full, "r", encoding="utf-8") as fh:
                 src = fh.read()
             tree = ast.parse(src, filename=full)
-        except (SyntaxError, UnicodeDecodeError, OSError):
+        except (SyntaxError, UnicodeDecodeError, OSError, ValueError):
             continue  # best-effort: skip unparseable files
         sources[relpath] = src
-        funcs = _collect_functions(tree, relpath)
+        mod = _ModuleInfo(relpath)
+        mod.collect_imports(tree)
+        project.add(mod)
+        funcs = _collect_functions(tree, relpath, mod)
         for fi in funcs:
             all_funcs.append(fi)
-            name_to_ids.setdefault(fi.name, set()).add(fi.id)
+            by_id[fi.id] = fi
+            mod.add_function(fi)
             nodes.append({
                 "id": fi.id,
                 "type": "source_function",
@@ -328,29 +679,37 @@ def analyze_path(root):
     calls_adj = {}                 # caller_id -> set(callee_id)   (for reachability)
     sink_records = []              # dicts describing each detected sink
     seen_sink_ids = set()
+    seen_edges = set()
+    sites = {}                     # function id -> call sites (for the taint trace)
+
+    def _edge(source, target, rel):
+        if (source, target, rel) not in seen_edges:
+            seen_edges.add((source, target, rel))
+            edges.append({"source": source, "target": target, "rel": rel})
 
     for fi in all_funcs:
         src = sources.get(fi.relpath, "")
         tainted = _tainted_names(fi.node)
+        fsites = sites.setdefault(fi.id, [])
 
         for child in _walk_within_function(fi.node):
             if not isinstance(child, ast.Call):
                 continue
             call = child
 
-            # --- call graph: edge to any locally-defined function of that name ---
-            base = _base_name(call.func)
-            if base and base in name_to_ids:
-                for callee_id in name_to_ids[base]:
-                    if callee_id == fi.id:
-                        continue  # ignore trivial self-recursion edge noise
-                    edges.append({"source": fi.id, "target": callee_id, "rel": "calls"})
-                    calls_adj.setdefault(fi.id, set()).add(callee_id)
+            # --- call graph: edges to statically resolved callees (any file) ---
+            callees = [(c, off) for c, off in project.resolve_call(fi, call)
+                       if c.id != fi.id]   # ignore trivial self-recursion edge noise
+            for callee, _off in callees:
+                _edge(fi.id, callee.id, "calls")
+                calls_adj.setdefault(fi.id, set()).add(callee.id)
 
             # --- sink detection ---
             dotted = _dotted_name(call.func)
             sink = _match_sink(dotted, call, "python")
             if sink is None:
+                if callees:
+                    fsites.append((call, None, callees))
                 continue
 
             line = getattr(call, "lineno", fi.line)
@@ -374,7 +733,8 @@ def analyze_path(root):
                     "source_tool": SOURCE_TOOL,
                 })
             # function reaches the sink
-            edges.append({"source": fi.id, "target": sink_id, "rel": "reaches"})
+            _edge(fi.id, sink_id, "reaches")
+            fsites.append((call, sink_id, callees))
 
             sink_records.append({
                 "func": fi,
@@ -386,14 +746,24 @@ def analyze_path(root):
             })
 
     # ---- reachability from entry functions over "calls" edges ----
-    reachable = set(fi.id for fi in all_funcs if fi.is_entry)
-    frontier = list(reachable)
-    while frontier:
-        cur = frontier.pop()
-        for callee in calls_adj.get(cur, ()):
-            if callee not in reachable:
-                reachable.add(callee)
+    # (BFS keeping a parent pointer so a call-graph-only path can be reported.)
+    reach_parent = {}
+    frontier = []
+    for fi in sorted(all_funcs, key=lambda f: (not f.strong_entry, f.id)):
+        if fi.is_entry:
+            reach_parent[fi.id] = None
+            frontier.append(fi.id)
+    idx = 0
+    while idx < len(frontier):
+        cur = frontier[idx]
+        idx += 1
+        for callee in sorted(calls_adj.get(cur, ())):
+            if callee not in reach_parent:
+                reach_parent[callee] = cur
                 frontier.append(callee)
+
+    # ---- inter-procedural (cross-module) taint trace from entry parameters ----
+    traced = _trace_taint(all_funcs, sites)
 
     # ---- Pass C: emit findings for tainted sinks reachable from an entry ----
     seen_finding_ids = set()
@@ -401,13 +771,34 @@ def analyze_path(root):
         fi = rec["func"]
         if not rec["tainted"]:
             continue
-        if fi.id not in reachable:
+        if fi.id not in reach_parent:
             continue
         finding_id = "finding:codegraph:{}:{}".format(fi.relpath, rec["line"])
         if finding_id in seen_finding_ids:
             continue
         seen_finding_ids.add(finding_id)
         sink = rec["sink"]
+
+        path = traced.get(rec["sink_id"])
+        if path is not None:
+            flow = "param-taint"       # entry parameter traced into the sink args
+        else:
+            # Sink args derive from this function's own params and the function
+            # is reachable from an entry, but no argument flow was traced.
+            flow = "call-graph"
+            chain, cur = [], fi.id
+            while cur is not None:
+                chain.append(by_id[cur])
+                cur = reach_parent[cur]
+            path = tuple(reversed(chain))
+        entry = path[0]
+        evidence = "{} | entry: {} | path: {} -> sink: {} at {}:{}{}".format(
+            rec["snippet"], _where(entry),
+            " -> ".join(_where(p) for p in path),
+            sink["label"], fi.relpath, rec["line"],
+            "" if flow == "param-taint" else " (reachable via call graph; "
+                                             "argument flow not traced)")
+
         nodes.append({
             "id": finding_id,
             "type": "finding",
@@ -418,9 +809,14 @@ def analyze_path(root):
                 "status": "unconfirmed",
                 "cwe": sink["cwe"],
                 "vuln_class": sink["vuln_class"],
-                "evidence": rec["snippet"],
+                "evidence": evidence,
                 "file": fi.relpath,
                 "line": rec["line"],
+                "entry": entry.id,
+                "entry_file": entry.relpath,
+                "path": [p.id for p in path],
+                "cross_file": len(set(p.relpath for p in path)) > 1,
+                "flow": flow,
             },
             "source_tool": SOURCE_TOOL,
         })
