@@ -1,0 +1,4 @@
+# generated / machine-specific — not committed
+tools/tools_inventory.json
+**/__pycache__/
+*.pyc
