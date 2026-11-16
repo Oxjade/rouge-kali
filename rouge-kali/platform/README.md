@@ -161,6 +161,40 @@ python3 -m rce.verify \
 
 ---
 
+## Code-graph (source → the same whiteboard)
+
+The `codegraph/` layer is the source-code side of the whiteboard — the
+Graphify-style piece. It reads code and emits `source_function` / `sink` /
+`finding` nodes into the *same* engagement graph, so target recon and source
+review share one picture.
+
+- **Python** (`codegraph/python_analyzer.py`, stdlib `ast`): builds a real call
+  graph (`calls` edges), locates RCE-class sinks (`os.system`, `subprocess(...
+  shell=True)`, `eval`/`exec`, `pickle.loads`, `yaml.load`, …), and runs a taint
+  heuristic — when an entry function's parameter flows (directly or across
+  `calls` edges) into a sink, it emits a `high` / `unconfirmed` finding with the
+  right CWE/vuln-class. Conservative: constant-argument sinks are not flagged.
+- **Rust/Solana** (`codegraph/rust_ingest.py`): ingests the existing
+  `auditor/tools/auditor-tools` `audit-scan` JSON (no Rust build needed) —
+  instructions become `source_function` nodes; arithmetic/panic/unsafe/CPI sites
+  become `sink` nodes with `reaches` edges.
+
+The vuln-classes line up with the RCE oracle, so a code-graph finding
+(`unconfirmed`) can be handed straight to `rce/verify.py` for confirmation.
+
+```bash
+# analyze a source tree, print a summary (dry-run — does not touch the graph)
+python3 -m codegraph.build --src /path/to/code
+
+# ingest a Solana audit-scan JSON, and merge results into a live graph
+python3 -m codegraph.build --rust-scan scan.json --graph ~/rouge-kali-state/<target>/graph.json --write
+```
+
+A tainted parameter reaching `os.system` two calls deep surfaces as:
+`[unconfirmed] command-injection CWE-78  app.py:5`.
+
+---
+
 ## Safety / scope / the `--authorized` model
 
 This platform drives offensive tools. Its guardrails are structural, not
@@ -191,9 +225,9 @@ component responsibilities.
 
 ## Roadmap
 
-- **Code-graph integration.** Tie `source_function` / `cve` nodes to the actual
-  vulnerable code paths (SAST → graph) so dynamic findings and source evidence
-  sit on the same whiteboard.
+- **Deeper code-graph.** The Python + Rust code-graph layer ships (see above);
+  next is broader language coverage and inter-procedural taint across files/modules,
+  plus tying `cve` nodes to the concrete vulnerable call paths.
 - **More parsers.** Broaden registry coverage (katana, dalfox, netexec,
   bloodhound, …) with first-class parsers so more tool output flows into the
   graph automatically.
