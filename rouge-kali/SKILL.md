@@ -8,8 +8,12 @@ description: |
   Configurable verbosity controls analytical depth: Standard (surface), Intense (cross-correlated),
   Maximum (guardrail-breaking critical thinking with full exploit synthesis),
   Probe (whole-structure enumeration with complete accessibility and bypass matrices).
+  Includes a built-in agentic platform: a persistent engagement graph (the "whiteboard"),
+  a localhost dashboard, a scope-gated orchestrator, a code-graph layer, and a
+  Kali-tool-backed RCE verification oracle — the auditor engine and structure probe
+  are built in. One skill, one graph.
 user-invocable: true
-version: 2.3.0
+version: 3.0.0
 license: MIT
 metadata.hermes.tags: [penetration-testing, kali-linux, offensive-security, vulnerability-assessment, smart-contract-audit, web3-security, blockchain-security, solana-security, rust-audit]
 ---
@@ -36,6 +40,32 @@ Target detected
       ├── Track A (web/app) ──┐
       └── Track B (contracts) ─┼── Independent reports
 ```
+
+## Built-In Agentic Platform (`platform/`)
+
+Everything runs on one shared object — the **engagement graph**, the operator's
+whiteboard. Recon tools write into it, the orchestrator reads it to pick the next
+tool, the dashboard renders it live, and the code-graph layer adds the source
+side. This is what makes the skill model-independent: the knowledge lives in the
+graph, not in any one model's context, so any agent can pick up the board and
+continue where the last left off.
+
+| Component | Path | Role |
+|---|---|---|
+| Engagement graph (whiteboard) | `platform/core/` | Hosts, services, creds, findings, code — nodes + edges |
+| Tool registry + parsers | `platform/tools/` | Enumerate installed Kali tools; nmap/httpx/nuclei/ffuf → graph |
+| Localhost dashboard | `platform/dashboard/` | `http://127.0.0.1:8787` live view of the whiteboard |
+| Orchestrator | `platform/orchestrator/` | Scope-gated rule-based "next tool" planner (dry-run default) |
+| Code-graph | `platform/codegraph/` | Source → call graph + taint → RCE-sink findings (the Graphify-style layer) |
+| RCE verification oracle | `platform/rce/` | Maps a suspected bug to a confirming Kali tool; gated behind `--authorized` |
+| Auditor engine | `auditor/` | 1,346-item checklist + 131-vector static audit (Track B/C depth) |
+| Structure probe | `contract-probe/` | Read-only contract structure mapping feeding the audit tracks |
+
+Safety: dry-run by default, `scope:"out"` nodes are never touched, and every
+intrusive action requires an explicit `--authorized` flag. Build/run details and
+the shared schema are in `platform/README.md` and `platform/CONTRACT.md`.
+
+---
 
 ## Verbosity Engine — Analytical Depth Control
 
@@ -478,25 +508,33 @@ When generating any report, PDF, or written deliverable:
 ## Reference Layout
 
 ```
-kali-pentest/
-├── SKILL.md                          ← This file
+rouge-kali/                           ← This unified skill (install this folder)
+├── SKILL.md                          ← This file — single entry point / router
+├── platform/                         ← Built-in agentic engine (the whiteboard + tools)
+│   ├── core/                         ← Engagement graph model + schema
+│   ├── tools/                        ← Kali tool registry + output parsers
+│   ├── dashboard/                    ← Localhost live view (127.0.0.1:8787)
+│   ├── orchestrator/                 ← Scope-gated next-tool planner
+│   ├── codegraph/                    ← Source call-graph + taint → RCE findings
+│   ├── rce/                          ← RCE verification oracle (Kali-tool-backed)
+│   └── examples/ CONTRACT.md README.md
+├── auditor/                          ← Built-in static-audit engine (checklists + vectors + Rust scanner)
+├── contract-probe/                   ← Built-in read-only structure probe
 └── references/
-    ├── playbooks/                    ← Scenario workflows including new autonomous tracks
+    ├── playbooks/                    ← Scenario workflows incl. autonomous tracks A/B/C
     │   ├── web-app-autonomous.md     ← Track A: Web/App Autonomous Analyzer
     │   ├── smart-contract-auditor.md ← Track B: Smart Contract Auditor
     │   ├── solana-rust-auditor.md    ← Track C: Solana Rust Auditor
-    │   └── ...                       ← 16 existing playbooks
+    │   └── ...                       ← existing playbooks
     ├── environment/                  ← Server and Docker setup
-    ├── information-gathering/        ← 48 tools
-    ├── vulnerability/                ← 17 tools
-    ├── web/                          ← 38 tools
-    ├── exploitation/                 ← 24 tools
-    ├── password/                     ← 21 tools
-    └── ...                           ← Other categories
+    ├── information-gathering/ vulnerability/ web/ exploitation/ password/ ...
+    └── ...                           ← Other tool categories
 ```
 
 All existing playbooks and tool references remain available for traditional pentesting workflows. The new autonomous tracks are additive.
 
-Track C execution engines (external skills, read at phase start):
-- `~/.claude/skills/auditor-skill/SKILL.md` — checklist/vector engine (C2, C3)
-- `~/.agents/skills/solana-dev/SKILL.md` — harness layer: LiteSVM/Surfpool/Mollusk, Kit clients, RPC validation (C4, C5)
+Track C execution engines (built-in — read at phase start):
+- `auditor/SKILL.md` — checklist/vector engine (C2, C3), now built into this skill
+- `contract-probe/SKILL.md` — read-only structure probe feeding the audit tracks
+- `platform/codegraph/` — call-graph + taint layer; emits RCE-sink findings into the whiteboard
+- `~/.agents/skills/solana-dev/SKILL.md` — optional external harness layer: LiteSVM/Surfpool/Mollusk, Kit clients, RPC validation (C4, C5)

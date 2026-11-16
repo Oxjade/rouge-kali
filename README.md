@@ -81,30 +81,28 @@ For every security control detected, generates bypass hypotheses — WAF evasion
 
 ```
 .
-├── kali-pentest/
-│   ├── SKILL.md                          ← Entry point: two-track system, verbosity engine
+├── rouge-kali/                           ← The one unified skill (install this folder)
+│   ├── SKILL.md                          ← Single entry point: tracks + verbosity + platform router
+│   ├── platform/                         ← Built-in agentic engine
+│   │   ├── core/                         ← Engagement graph (the "whiteboard")
+│   │   ├── tools/                        ← Kali tool registry + output parsers
+│   │   ├── dashboard/                    ← Localhost live view (127.0.0.1:8787)
+│   │   ├── orchestrator/                 ← Scope-gated next-tool planner
+│   │   ├── codegraph/                    ← Source call-graph + taint → RCE findings
+│   │   ├── rce/                          ← RCE verification oracle (Kali-tool-backed)
+│   │   ├── examples/  CONTRACT.md  README.md
+│   ├── auditor/                          ← Built-in static-audit engine (1,346 items + 131 vectors + Rust scanner)
+│   ├── contract-probe/                   ← Built-in read-only structure probe
 │   └── references/
-│       ├── playbooks/
-│       │   ├── web-app-autonomous.md     ← Track A: Web/App Autonomous Analyzer
-│       │   ├── smart-contract-auditor.md ← Track B: Smart Contract Auditor
-│       │   └── ... 16 existing playbooks (AD, web, API, cloud, wireless, ...)
+│       ├── playbooks/                    ← Track A/B/C + traditional playbooks
 │       ├── environment/                  ← Server + Docker setup guides
-│       ├── information-gathering/        ← 48 tools
-│       ├── vulnerability/                ← 17 tools
-│       ├── web/                          ← 38 tools
-│       ├── exploitation/                 ← 24 tools
-│       ├── password/                     ← 21 tools
-│       ├── wireless/                     ← 27 tools
-│       ├── cloud-native/                 ← 8 tools
-│       ├── rfid-nfc/                     ← 5 tools
-│       ├── voip-ics/                     ← 8 tools
-│       ├── reverse-engineering/          ← 17 tools
-│       ├── forensics/                    ← 23 tools
-│       ├── post-exploitation/            ← 22 tools
-│       ├── sniffing-spoofing/            ← 10 tools
+│       ├── information-gathering/ vulnerability/ web/ exploitation/ password/
+│       ├── wireless/ cloud-native/ rfid-nfc/ voip-ics/ reverse-engineering/
+│       ├── forensics/ post-exploitation/ sniffing-spoofing/
 │       └── reporting/                    ← templates + workflow
 ├── kali-pentest-zh/                      ← Chinese mirror (structurally synchronized)
 ├── demo/                                 ← Simulation recording and report attachments
+├── reports/                              ← Example engagement deliverables
 ├── system-design-autonomous-analyzer.md  ← Full system design document
 └── README.md                             ← This file
 ```
@@ -116,14 +114,23 @@ For every security control detected, generates bypass hypotheses — WAF evasion
 ### 1. Install the skill
 
 ```bash
-cp -r kali-pentest /path/to/your/agent/skills/kali-pentest
+cp -r rouge-kali /path/to/your/agent/skills/rouge-kali
 ```
+
+One folder installs the whole thing — pentest tracks, auditor engine, structure
+probe, and the built-in agentic platform (whiteboard graph, dashboard,
+orchestrator, code-graph, RCE oracle).
 
 | Agent | Skills path |
 |---|---|
 | Claude Code | `~/.claude/skills/` (personal) or `.claude/skills/` (project) |
 | OpenClaw | `~/.openclaw/skills/` |
 | Hermes Agent | `~/.hermes/skills/` |
+
+The platform is Python 3, standard-library only — no install step. Enumerate your
+tools with `python3 platform/tools/enumerate_tools.py`, watch the whiteboard with
+`python3 platform/dashboard/server.py` (→ http://127.0.0.1:8787), and dry-run the
+operator loop with `python3 -m orchestrator.orchestrate` from `rouge-kali/platform/`.
 
 ### 2. Provide Kali access
 
