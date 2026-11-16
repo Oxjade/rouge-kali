@@ -57,6 +57,7 @@ continue where the last left off.
 | Localhost dashboard | `platform/dashboard/` | `http://127.0.0.1:8787` live view of the whiteboard |
 | Orchestrator | `platform/orchestrator/` | Scope-gated rule-based "next tool" planner (dry-run default) |
 | Code-graph | `platform/codegraph/` | Source → call graph + taint → RCE-sink findings (the Graphify-style layer) |
+| CVE intelligence (live) | `platform/cveintel/` | Pulls real CVEs from NVD + CISA KEV + EPSS + OSV at runtime; maps them onto the target's detected services |
 | RCE verification oracle | `platform/rce/` | Maps a suspected bug to a confirming Kali tool; gated behind `--authorized` |
 | Auditor engine | `auditor/` | 1,346-item checklist + 131-vector static audit (Track B/C depth) |
 | Structure probe | `contract-probe/` | Read-only contract structure mapping feeding the audit tracks |
@@ -64,6 +65,13 @@ continue where the last left off.
 Safety: dry-run by default, `scope:"out"` nodes are never touched, and every
 intrusive action requires an explicit `--authorized` flag. Build/run details and
 the shared schema are in `platform/README.md` and `platform/CONTRACT.md`.
+
+**CVE currency:** `platform/cveintel/` is the authoritative, always-current CVE
+source — it queries NVD/KEV/EPSS/OSV live (offline-safe; set `NVD_API_KEY` for
+higher rate limits). A curated, cited **2026 technique snapshot** (agentic-AI
+RCE, the Linux page-cache LPE primitive, AI-speed weaponization, dev-tooling
+attack surface) is in `references/threat-intel/2026-cve-techniques.md` — a dated
+reference, not a substitute for the live feed; verify any ID against NVD.
 
 ---
 

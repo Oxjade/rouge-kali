@@ -195,6 +195,43 @@ A tainted parameter reaching `os.system` two calls deep surfaces as:
 
 ---
 
+## CVE intelligence (live feed)
+
+The `cveintel/` layer pulls **real vulnerability data at runtime** (nothing is
+hardcoded) and pins it onto the same whiteboard: every in-scope `service` node
+with a `props.product` (+ `version`) gets matching `cve` nodes linked by
+`cve --affects--> service` edges.
+
+- **NVD** (CVE API 2.0) — CVE records, CVSS score/severity, CWE, references
+- **FIRST EPSS** — probability the CVE is exploited in the wild (+ percentile)
+- **CISA KEV** — the known-exploited catalog; sets `props.kev`
+- **OSV.dev** — package/ecosystem lookups (`sources.osv_query`, for dependency data)
+
+Each CVE node carries `cvss`, `severity`, `epss`, `epss_percentile`, `kev`,
+`published`, `cwe`, a trimmed `description`, and `priority` — `urgent` when it
+is in KEV or EPSS ≥ 0.5, else `normal`. Matching is conservative: a CVE is only
+attached when the product name really appears in its vulnerable-CPE list or
+description, and `props.product_match` records why, so false matches are
+auditable. These are banner-based *candidates*, not confirmed findings.
+
+```bash
+# dry-run on the sample graph — prints a ranked summary, writes nothing
+python3 -m cveintel.build
+
+# merge CVE nodes/edges into a live graph, only CVSS >= 7
+python3 -m cveintel.build --graph ~/rouge-kali-state/<target>/graph.json --min-cvss 7 --write
+
+# tests (never touch the network)
+python3 -m unittest cveintel.test_cveintel
+```
+
+Set `NVD_API_KEY` (or pass `--api-key`) for NVD's higher rate limit; without a
+key calls are throttled ~6s apart. Everything is **offline-safe**: 15s
+timeouts, every fetch wrapped, and with no network the run exits cleanly with
+`0 CVEs (no network / sources unreachable)`.
+
+---
+
 ## Safety / scope / the `--authorized` model
 
 This platform drives offensive tools. Its guardrails are structural, not
