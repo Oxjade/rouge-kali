@@ -54,6 +54,7 @@ continue where the last left off.
 |---|---|---|
 | Engagement graph (whiteboard) | `platform/core/` | Hosts, services, creds, findings, code — nodes + edges |
 | Tool registry + parsers | `platform/tools/` | Enumerate installed Kali tools; nmap/httpx/nuclei/ffuf → graph |
+| Tool-smith (Rust) | `platform/toolsmith/` | Scans the box; generates a skill doc + registry entry per installed tool (incl. headless wiring for Ghidra/Burp/RE tools) |
 | Localhost dashboard | `platform/dashboard/` | `http://127.0.0.1:8787` live view of the whiteboard |
 | Orchestrator | `platform/orchestrator/` | Scope-gated rule-based "next tool" planner (dry-run default) |
 | Code-graph | `platform/codegraph/` | Source → call graph + taint → RCE-sink findings (the Graphify-style layer) |
