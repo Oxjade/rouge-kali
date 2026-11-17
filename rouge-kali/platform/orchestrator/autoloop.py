@@ -49,6 +49,7 @@ if str(PLATFORM_ROOT) not in sys.path:
 from core.graph import Graph  # noqa: E402
 from orchestrator.orchestrate import (  # noqa: E402  -- REUSE, do not rewrite
     plan_next,
+    plan_registry,
     load_registry,
     print_plan,
     DEFAULT_GRAPH,
@@ -102,21 +103,43 @@ class RealExecutor(object):
         {"nodes", "edges"}. No parser -> empty result (raw output kept on disk).
     """
 
-    def __init__(self, authorized=False, state_dir=None):
+    def __init__(self, authorized=False, state_dir=None, timeout=600):
         self.authorized = bool(authorized)
         self.state_dir = Path(state_dir) if state_dir else DEFAULT_STATE_DIR
+        self.timeout = int(timeout)
 
     @staticmethod
     def _run_parser(parser_name, outfile):
         mod = importlib.import_module("tools.parsers." + parser_name)
         return mod.parse(str(outfile))
 
+    @staticmethod
+    def _artifact_node(action, tool, outfile):
+        """Generic node for a tool run that has no dedicated parser."""
+        safe = "".join(
+            c if (c.isalnum() or c in ".-_") else "_"
+            for c in str(action.get("target", "target")))
+        return {
+            "id": "artifact:%s:%s" % (tool, safe),
+            "type": "artifact",
+            "label": "%s output" % tool,
+            "scope": "unknown",
+            "props": {
+                "tool": tool,
+                "target": action.get("target"),
+                "output": str(outfile),
+                "format": action.get("output_format", "text"),
+            },
+            "source_tool": tool,
+        }
+
     def run(self, action):
         if not action.get("safe", False) and not self.authorized:
             return {"skipped": "needs --authorized"}
 
         tool = action.get("tool")
-        if shutil.which(tool) is None:
+        binary = action.get("binary") or tool
+        if shutil.which(binary) is None:
             return {"skipped": "tool missing"}
 
         # Place output under our state dir (not the planner's default root).
@@ -134,7 +157,8 @@ class RealExecutor(object):
 
         try:
             completed = subprocess.run(
-                shlex.split(command), capture_output=True, text=True, timeout=600)
+                shlex.split(command), capture_output=True, text=True,
+                timeout=action.get("timeout", self.timeout))
         except FileNotFoundError:
             return {"skipped": "tool missing"}
         except Exception as exc:  # noqa: BLE001 -- surface a launch failure cleanly
@@ -149,7 +173,15 @@ class RealExecutor(object):
 
         parser_name = action.get("parser")
         if not parser_name:
-            return {"nodes": [], "edges": []}
+            # No parser: keep the raw output on disk and attach a generic
+            # artifact node so the loop can still see that the tool ran.
+            node = self._artifact_node(action, tool, outfile)
+            edges = []
+            target_id = action.get("target_node_id")
+            if target_id:
+                edges.append({"source": node["id"], "target": target_id,
+                              "rel": "derived-from"})
+            return {"nodes": [node], "edges": edges}
         try:
             parsed = self._run_parser(parser_name, outfile)
         except Exception as exc:  # noqa: BLE001
@@ -180,7 +212,7 @@ def _in_scope_service_ids(graph):
 
 def run_loop(graph, registry, executor, *, max_rounds=12, authorized=False,
              src=None, api_key=None, enrich_cve=True, graph_path=None,
-             stall_rounds=2):
+             stall_rounds=2, broad=False, broad_limit=4):
     """Drive plan -> execute -> parse -> merge -> re-plan until convergence.
 
     Args:
@@ -195,6 +227,9 @@ def run_loop(graph, registry, executor, *, max_rounds=12, authorized=False,
         enrich_cve:  run cveintel enrichment when True.
         graph_path:  when set, graph.save(graph_path) after every merge.
         stall_rounds: stop after this many consecutive zero-progress rounds.
+        broad:       after the core rules, also draw actions from the whole
+                     registry (installed + targetable), still gated.
+        broad_limit: max broad tools proposed per node each round.
 
     Returns a summary dict:
         {"rounds", "history": [...], "converged": bool,
@@ -222,6 +257,17 @@ def run_loop(graph, registry, executor, *, max_rounds=12, authorized=False,
             if not _runnable(a, authorized):
                 continue
             candidates.append(a)
+
+        # (a2) broad, registry-driven candidates: after the core rules are
+        #      exhausted, draw from the whole toolset (installed + targetable),
+        #      still gated by the safe/--authorized rule and the seen-set.
+        if broad:
+            for a in plan_registry(graph, registry, limit_per_node=broad_limit,
+                                   exclude=seen):
+                key = (a.get("tool"), a.get("target_node_id"))
+                if key in seen or not _runnable(a, authorized):
+                    continue
+                candidates.append(a)
 
         # (b) synthesize engine actions.
         if enrich_cve:
@@ -378,6 +424,12 @@ def main(argv=None):
                     help="disable automatic cveintel enrichment")
     ap.add_argument("--state-dir", default=str(DEFAULT_STATE_DIR),
                     help="where RealExecutor writes tool output")
+    ap.add_argument("--broad", dest="broad", action="store_true", default=True,
+                    help="after the core rules, also use the whole installed toolset (default)")
+    ap.add_argument("--no-broad", dest="broad", action="store_false",
+                    help="restrict execution to the core rule-based tool set")
+    ap.add_argument("--broad-limit", type=int, default=4,
+                    help="max broad tools proposed per node per round (default 4)")
     args = ap.parse_args(argv)
 
     graph = Graph.load(args.graph)
@@ -400,8 +452,8 @@ def main(argv=None):
     before_counts = _counts(graph)
     executor = RealExecutor(authorized=args.authorized, state_dir=args.state_dir)
     print("=" * 72)
-    print(" AUTONOMOUS LOOP  (authorized={}, cve={}, src={})".format(
-        args.authorized, not args.no_cve, args.src or "-"))
+    print(" AUTONOMOUS LOOP  (authorized={}, cve={}, src={}, broad={})".format(
+        args.authorized, not args.no_cve, args.src or "-", args.broad))
     print(" graph: {}".format(args.graph))
     print("=" * 72)
     summary = run_loop(
@@ -411,6 +463,8 @@ def main(argv=None):
         src=args.src,
         enrich_cve=not args.no_cve,
         graph_path=args.graph,
+        broad=args.broad,
+        broad_limit=args.broad_limit,
     )
     summary["findings"] = len(graph.nodes_by_type("finding"))
     _print_trace(summary, before_counts)

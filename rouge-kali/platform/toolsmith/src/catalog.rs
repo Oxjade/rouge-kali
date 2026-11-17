@@ -59,7 +59,7 @@ pub const CATALOG: &[CatalogEntry] = &[
     e("impacket-psexec", "impacket-psexec", "post", false, None, "post", false, "Impacket: remote command execution over SMB.", "impacket-psexec <domain>/<user>:<pass>@{target}"),
     e("impacket-GetUserSPNs", "impacket-GetUserSPNs", "post", false, None, "post", false, "Impacket: Kerberoasting.", "impacket-GetUserSPNs <domain>/<user>:<pass> -dc-ip <ip> -request"),
     // reverse engineering
-    e("ghidra", "ghidra", "reverse-engineering", true, Some("analyzeHeadless <proj_dir> <proj> -import <binary> -postScript <script>"), "reverse-engineering", true, "NSA reverse-engineering suite; analyzeHeadless runs without the GUI.", ""),
+    e("ghidra", "ghidra", "reverse-engineering", true, Some("/usr/share/ghidra/support/analyzeHeadless <proj_dir> <proj> -import <binary> -postScript <script>"), "reverse-engineering", true, "NSA reverse-engineering suite; analyzeHeadless runs without the GUI and analyzes Linux/Windows (PE) binaries.", ""),
     e("radare2", "r2", "reverse-engineering", false, Some("r2 -A -q -c <cmds> <binary>"), "reverse-engineering", true, "Reverse-engineering framework; binary is r2.", "r2 -A -q -c 'aaa; afl; pdf @ main' <binary>"),
     e("gdb", "gdb", "reverse-engineering", false, Some("gdb --batch -ex 'disassemble main' <binary>"), "reverse-engineering", true, "GNU debugger; use --batch for scripted runs.", "gdb --batch -ex 'disassemble main' <binary>"),
     e("gef", "gdb", "reverse-engineering", false, None, "reverse-engineering", true, "GDB extension (loaded via ~/.gdbinit); not a separate binary.", ""),
@@ -74,6 +74,12 @@ pub const CATALOG: &[CatalogEntry] = &[
     e("apktool", "apktool", "reverse-engineering", false, None, "reverse-engineering", true, "Decode/rebuild Android APK resources and smali.", "apktool d <app.apk> -o <outdir>"),
     e("jadx", "jadx", "reverse-engineering", false, None, "reverse-engineering", true, "Dex to Java decompiler (jadx-gui is the GUI).", "jadx -d <outdir> <app.apk>"),
     e("dex2jar", "d2j-dex2jar", "reverse-engineering", false, None, "reverse-engineering", true, "Convert Android dex to jar; binary is d2j-dex2jar.", "d2j-dex2jar <app.apk>"),
+    // windows / wine reverse-engineering (PE binaries)
+    e("rizin", "rizin", "reverse-engineering", false, Some("rizin -A -q -c 'aaa; afl; pdf @ main' <binary>"), "reverse-engineering", true, "Rizin (radare2 fork); scripted headless PE/ELF analysis via -c.", "rizin -A -q -c 'aaa; afl; pdf @ main' <binary>"),
+    e("ollydbg", "ollydbg", "reverse-engineering", true, Some("wine /usr/bin/ollydbg <exe>  (GUI-only; runs under Wine, not scriptable)"), "reverse-engineering", true, "32-bit Windows debugger (Windows GUI app shipped for Wine). No headless mode; prefer Ghidra/r2 for automated PE analysis.", ""),
+    e("winedbg", "winedbg", "reverse-engineering", false, Some("winedbg --command 'info proc' <exe>"), "reverse-engineering", true, "Wine's Windows debugger; can drive a PE under Wine from the CLI.", ""),
+    e("x64dbg", "x64dbg", "reverse-engineering", true, Some("wine x64dbg.exe <exe>  (GUI-only; runs under Wine)"), "reverse-engineering", true, "Windows x64 user-mode debugger (if installed); GUI-only under Wine.", ""),
+    e("ida64", "ida64", "reverse-engineering", true, Some("idat64 -A -S<script> <binary>  (headless via IDA Pro)"), "reverse-engineering", true, "IDA Pro 64-bit (if installed); idat64 -A runs headless batch analysis.", ""),
     // forensics
     e("binwalk", "binwalk", "forensics", false, None, "forensics", true, "Firmware analysis and embedded file extraction.", "binwalk -e <file>"),
     e("volatility3", "vol", "forensics", false, None, "forensics", true, "Memory forensics framework; binary is vol (also vol3 / volatility3).", "vol -f <memdump> windows.pslist"),

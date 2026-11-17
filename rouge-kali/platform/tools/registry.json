@@ -325,7 +325,7 @@
       "binary": "nikto",
       "invocation": "nikto -h {target} -Format json -output {outfile}",
       "output_format": "json",
-      "parser": null,
+      "parser": "nikto",
       "produces": [
         "finding"
       ],
@@ -502,7 +502,7 @@
       "binary": "sqlmap",
       "invocation": "sqlmap -u {target} --batch --output-dir={outfile}",
       "output_format": "text",
-      "parser": null,
+      "parser": "sqlmap",
       "produces": [
         "finding"
       ],

@@ -28,6 +28,7 @@ import importlib
 import json
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -193,6 +194,8 @@ def _action(graph, registry, tool, node, target, reason):
         graph.to_dict().get("target", "target"), tool, meta.get("output_format", "txt"))
     return {
         "tool": tool,
+        "binary": meta.get("binary") or tool,
+        "category": meta.get("category"),
         "target_node_id": node.get("id") if node else None,
         "target": target,
         "command": _build_command(meta, target, outfile),
@@ -259,6 +262,193 @@ def plan_next(graph, registry):
                     ", ".join(hosts) if hosts else "(none)"))
             actions.append(act)
 
+    return actions
+
+
+# ---------------------------------------------------------------------------
+# Registry-driven tool suggestions (opt-in). Unlike plan_next() -- which is a
+# small, fixed rule set -- this surfaces *relevant, installed* tools from the
+# whole registry (e.g. the 300+ toolsmith entries) for a node, so the breadth
+# of the toolset is actually usable. It proposes nothing to run and never
+# executes anything; it is a grounding aid for the operator/agent.
+# ---------------------------------------------------------------------------
+PHASE_BY_TYPE = {
+    "domain": ["recon"],
+    "host": ["recon", "wireless"],
+    "endpoint": ["web", "vuln"],
+    "credential": ["password"],
+    "finding": ["exploit", "vuln"],
+}
+
+DB_WORDS = ("postgres", "mysql", "maria", "mssql", "mongodb", "mongo", "redis",
+            "oracle", "cassandra", "elastic", "5432", "3306", "1433", "6379",
+            "27017", "9200")
+# Tools that only make sense against a domain name, not an IP host or a socket.
+DOMAIN_ONLY = {"amass", "subfinder", "assetfinder", "dnsx", "dnsrecon", "dnsenum",
+               "fierce", "dnsmap", "theharvester", "whois", "dig", "shodan",
+               "wafw00f", "gowitness"}
+
+def _node_categories(node):
+    """Category preferences for a node, refined by type-specific hints."""
+    ntype = node.get("type")
+    props = node.get("props") or {}
+    label = (node.get("label") or "").lower()
+    if ntype == "service":
+        if _is_http_service(node):
+            return ["web", "vuln", "recon"]
+        blob = " ".join(str(v).lower() for v in props.values()) + " " + label
+        if any(w in blob for w in DB_WORDS):
+            return ["vuln", "password", "exploit"]
+        if any(w in blob for w in ("smb", "445", "rpc", "netbios")):
+            return ["post", "vuln", "password"]
+        if any(w in blob for w in ("ssh", "22", "rdp", "winrm", "login")):
+            return ["password", "vuln"]
+        if any(w in blob for w in ("sms", "telco", "gtp", "ss7")):
+            return ["wireless"]
+        return ["recon", "vuln"]
+    return PHASE_BY_TYPE.get(ntype, ["recon"])
+
+def _node_exclude(node):
+    """Drop domain-only tools for nodes that are IPs or sockets."""
+    if node.get("type") in ("host", "service"):
+        return DOMAIN_ONLY
+    return set()
+
+def _installed(entry):
+    binary = entry.get("binary") or entry.get("name")
+    return bool(binary) and shutil.which(binary) is not None
+
+def suggest_tools(node, registry, limit=6, installed_only=True):
+    """Rank registry tools for a node by category relevance + safety."""
+    wanted = _node_categories(node)
+    rank = {c: i for i, c in enumerate(wanted)}
+    exclude = _node_exclude(node)
+    cands = []
+    for name, entry in registry.items():
+        cat = entry.get("category")
+        if cat not in rank or name in exclude:
+            continue
+        if installed_only and not _installed(entry):
+            continue
+        # Curated tools rank above fuzzy menu-derived toolsmith entries.
+        generated = 1 if entry.get("source") == "toolsmith" else 0
+        cands.append((
+            rank[cat],
+            generated,
+            0 if entry.get("safe") else 1,
+            name,
+            entry,
+        ))
+    cands.sort(key=lambda t: (t[0], t[1], t[2], t[3]))
+    out = []
+    for _, _, _, name, entry in cands[:limit]:
+        doc = PLATFORM_ROOT / "generated-tools" / (name + ".md")
+        out.append({
+            "tool": name,
+            "category": entry.get("category"),
+            "safe": bool(entry.get("safe")),
+            "invocation": entry.get("invocation"),
+            "doc": str(doc) if doc.exists() else None,
+        })
+    return out
+
+def print_suggestions(graph, registry, limit):
+    nodes = [n for n in graph.in_scope() if n.get("type") in PHASE_BY_TYPE or n.get("type") == "service"]
+    print("=" * 72)
+    print(" REGISTRY-DRIVEN TOOL SUGGESTIONS  (installed only, nothing executed)")
+    print("=" * 72)
+    any_shown = False
+    for node in nodes:
+        picks = suggest_tools(node, registry, limit=limit)
+        if not picks:
+            continue
+        any_shown = True
+        print("")
+        print(" {}  [{}]".format(node.get("id"), node.get("type")))
+        for p in picks:
+            flag = "SAFE " if p["safe"] else "INTR"
+            print("   - {:<12} {:<5} {:<20} {}".format(
+                p["tool"], flag, p["category"], (p["invocation"] or "")[:60]))
+    if not any_shown:
+        print("\n (no in-scope nodes with matching installed tools)")
+    print("")
+    print("-" * 72)
+    print(" Docs for any tool: platform/generated-tools/<tool>.md  (toolsmith output)")
+    print("-" * 72)
+
+
+def _service_socket_target(graph, node):
+    """host:port for a non-HTTP service (falls back to the node identifier)."""
+    props = node.get("props") or {}
+    host = None
+    for nb in _neighbor_nodes(graph, node):
+        if nb.get("type") == "host":
+            host = (nb.get("props") or {}).get("ip") or _ident(nb)
+            break
+    if host is None:
+        ident = _ident(node)                       # e.g. "10.0.0.10:22"
+        host = ident.rsplit(":", 1)[0] if ":" in ident else ident
+    port = props.get("port")
+    return "{}:{}".format(host, port) if port else host
+
+
+def target_for_node(graph, node):
+    """Best target string to hand a tool for this node type."""
+    ntype = node.get("type")
+    props = node.get("props") or {}
+    if ntype == "host":
+        return _host_target(node)
+    if ntype in ("domain", "subdomain"):
+        return _ident(node)
+    if ntype == "service":
+        if _is_http_service(node):
+            return _service_target(graph, node)
+        return _service_socket_target(graph, node)
+    if ntype == "endpoint":
+        return _endpoint_target(node)
+    if ntype == "credential":
+        for nb in _neighbor_nodes(graph, node):
+            if nb.get("type") == "host":
+                return _host_target(nb)
+        return props.get("host") or _ident(node)
+    if ntype == "finding":
+        for nb in _neighbor_nodes(graph, node):
+            if nb.get("type") == "endpoint":
+                return _endpoint_target(nb)
+            if nb.get("type") == "host":
+                return _host_target(nb)
+        return props.get("url") or _ident(node)
+    return props.get("url") or _ident(node)
+
+
+def plan_registry(graph, registry, limit_per_node=4, exclude=None):
+    """Broad, registry-driven planner.
+
+    For every in-scope node, proposes up to ``limit_per_node`` installed,
+    category-appropriate tools from the whole registry (the toolsmith output),
+    reusing the suggestion ranking. Only tools whose invocation template is
+    directly targetable (contains ``{target}`` and no literal ``<...>``
+    placeholder) are proposed, so we never auto-run a malformed command.
+    ``exclude`` is a set of (tool, target_node_id) already handled.
+    """
+    exclude = exclude or set()
+    actions = []
+    for node in graph.in_scope():
+        for cand in suggest_tools(node, registry, limit=limit_per_node):
+            tool = cand["tool"]
+            key = (tool, node.get("id"))
+            if key in exclude:
+                continue
+            meta = _tool_meta(registry, tool)
+            inv = str(meta.get("invocation") or "")
+            if "{target}" not in inv or "<" in inv:
+                continue
+            act = _action(graph, registry, tool, node, target_for_node(graph, node),
+                          "Broad toolset: {} ({} phase) against {}".format(
+                              tool, meta.get("category") or "?", node.get("type")))
+            act["broad"] = True
+            act["timeout"] = 180
+            actions.append(act)
     return actions
 
 
@@ -360,6 +550,10 @@ def main(argv=None):
                     help="execute the first runnable action (default is dry-run)")
     ap.add_argument("--authorized", action="store_true",
                     help="permit intrusive (safe:false) actions to run -- authorized testing only")
+    ap.add_argument("--suggest", action="store_true",
+                    help="also print registry-driven installed-tool suggestions per in-scope node")
+    ap.add_argument("--limit", type=int, default=6,
+                    help="max suggested tools per node (default: 6)")
     args = ap.parse_args(argv)
 
     graph = Graph.load(args.graph)
@@ -370,6 +564,10 @@ def main(argv=None):
 
     actions = plan_next(graph, registry)
     print_plan(actions, graph)
+
+    if args.suggest:
+        print("")
+        print_suggestions(graph, registry, args.limit)
 
     if args.run:
         print("")

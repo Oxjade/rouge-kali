@@ -73,6 +73,8 @@ pub fn phase_hint(phase: &str) -> &'static str {
         "post" => "reach for it after initial access, to enumerate and move laterally.",
         "reverse-engineering" => "reach for it to analyze a binary, firmware or app without source.",
         "forensics" => "reach for it to analyze captures, images and memory dumps.",
+        "vuln" => "reach for it to check a target for known vulnerabilities.",
+        "wireless" => "reach for it for 802.11 / Bluetooth / RFID / SDR wireless assessment.",
         _ => "use as the situation requires.",
     }
 }
