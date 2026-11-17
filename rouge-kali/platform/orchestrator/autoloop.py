@@ -35,6 +35,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 # ---------------------------------------------------------------------------
@@ -200,6 +201,19 @@ def _counts(graph):
     return len(graph.nodes), len(graph.edges)
 
 
+def _append_feed(feed_path, text):
+    """Append one timestamped line to the live-feed log (best effort)."""
+    if not feed_path:
+        return
+    try:
+        Path(feed_path).parent.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with open(feed_path, "a", encoding="utf-8") as fh:
+            fh.write("%s %s\n" % (stamp, text))
+    except OSError:
+        pass
+
+
 def _runnable(action, authorized):
     """An action is runnable iff it is safe, or intrusive and authorized."""
     return bool(action.get("safe", False)) or bool(authorized)
@@ -212,7 +226,7 @@ def _in_scope_service_ids(graph):
 
 def run_loop(graph, registry, executor, *, max_rounds=12, authorized=False,
              src=None, api_key=None, enrich_cve=True, graph_path=None,
-             stall_rounds=2, broad=False, broad_limit=4):
+             stall_rounds=2, broad=False, broad_limit=4, feed_path=None):
     """Drive plan -> execute -> parse -> merge -> re-plan until convergence.
 
     Args:
@@ -230,6 +244,7 @@ def run_loop(graph, registry, executor, *, max_rounds=12, authorized=False,
         broad:       after the core rules, also draw actions from the whole
                      registry (installed + targetable), still gated.
         broad_limit: max broad tools proposed per node each round.
+        feed_path:   when set, append one live-feed line per executed round.
 
     Returns a summary dict:
         {"rounds", "history": [...], "converged": bool,
@@ -335,6 +350,10 @@ def run_loop(graph, registry, executor, *, max_rounds=12, authorized=False,
             "added_edges": added_edges,
             "note": note,
         })
+        _append_feed(feed_path, "round {r} {tool} +{an}n/+{ae}e target={t}{note}".format(
+            r=rounds, tool=tool, an=added_nodes, ae=added_edges,
+            t=action.get("target") or "-",
+            note=(" -> " + note) if note else ""))
 
         # (e) stall detection.
         if added_nodes == 0 and added_edges == 0:
@@ -430,7 +449,12 @@ def main(argv=None):
                     help="restrict execution to the core rule-based tool set")
     ap.add_argument("--broad-limit", type=int, default=4,
                     help="max broad tools proposed per node per round (default 4)")
+    ap.add_argument("--feed", default=None,
+                    help="live-feed log file the dashboard polls "
+                         "(default: <state-dir>/feed.log)")
     args = ap.parse_args(argv)
+    if args.feed is None:
+        args.feed = str(Path(args.state_dir) / "feed.log")
 
     graph = Graph.load(args.graph)
     registry = load_registry(args.registry)
@@ -455,6 +479,7 @@ def main(argv=None):
     print(" AUTONOMOUS LOOP  (authorized={}, cve={}, src={}, broad={})".format(
         args.authorized, not args.no_cve, args.src or "-", args.broad))
     print(" graph: {}".format(args.graph))
+    print(" feed:  {}".format(args.feed))
     print("=" * 72)
     summary = run_loop(
         graph, registry, executor,
@@ -465,6 +490,7 @@ def main(argv=None):
         graph_path=args.graph,
         broad=args.broad,
         broad_limit=args.broad_limit,
+        feed_path=args.feed,
     )
     summary["findings"] = len(graph.nodes_by_type("finding"))
     _print_trace(summary, before_counts)

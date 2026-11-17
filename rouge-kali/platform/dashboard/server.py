@@ -17,6 +17,10 @@ import argparse
 import json
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+MAX_ARTIFACT_BYTES = 512 * 1024
+DEFAULT_ARTIFACTS_ROOT = os.path.join(os.path.expanduser("~"), "rouge-kali-state")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(HERE, "static")
@@ -32,7 +36,25 @@ DEFAULT_GRAPH = os.path.normpath(
 CONFIG = {
     "graph_path": DEFAULT_GRAPH,
     "feed_path": None,
+    "artifacts_root": DEFAULT_ARTIFACTS_ROOT,
 }
+
+
+def resolve_artifact(root, requested):
+    """Resolve ``requested`` to a real file path only if it is inside ``root``.
+
+    Returns the resolved absolute path, or None when the path is empty, escapes
+    the artifacts root, or is not an existing regular file.
+    """
+    if not requested:
+        return None
+    root_real = os.path.realpath(os.path.expanduser(root))
+    target = os.path.realpath(os.path.expanduser(requested))
+    if target != root_real and not target.startswith(root_real + os.sep):
+        return None
+    if not os.path.isfile(target):
+        return None
+    return target
 
 
 class DashboardHandler(BaseHTTPRequestHandler):
@@ -70,6 +92,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return self._serve_graph()
         if path == "/api/feed":
             return self._serve_feed()
+        if path == "/api/artifact":
+            return self._serve_artifact()
 
         self._send_json_error("not found: %s" % path, status=404)
 
@@ -130,6 +154,22 @@ class DashboardHandler(BaseHTTPRequestHandler):
             )
         self._send_json({"lines": lines})
 
+    def _serve_artifact(self):
+        query = parse_qs(urlparse(self.path).query)
+        requested = (query.get("path") or [""])[0]
+        resolved = resolve_artifact(CONFIG["artifacts_root"], requested)
+        if not resolved:
+            return self._send_json_error(
+                "artifact not found or outside the artifacts root",
+                status=403, path=requested, root=CONFIG["artifacts_root"])
+        try:
+            with open(resolved, "rb") as fh:
+                body = fh.read(MAX_ARTIFACT_BYTES)
+        except OSError as exc:
+            return self._send_json_error("could not read artifact: %s" % exc,
+                                         status=500, path=resolved)
+        self._send_bytes(200, body, "text/plain; charset=utf-8")
+
     # Quieter, single-line logging.
     def log_message(self, fmt, *args):
         pass
@@ -155,12 +195,20 @@ def main():
         default=int(os.environ.get("DASHBOARD_PORT", "8787")),
         help="port to bind on 127.0.0.1 (default: 8787)",
     )
+    parser.add_argument(
+        "--artifacts-root",
+        default=os.environ.get("ARTIFACTS_ROOT", DEFAULT_ARTIFACTS_ROOT),
+        help="only files under this dir can be viewed via /api/artifact "
+             "(default: ~/rouge-kali-state)",
+    )
     args = parser.parse_args()
 
     CONFIG["graph_path"] = os.path.abspath(os.path.expanduser(args.graph))
     CONFIG["feed_path"] = (
         os.path.abspath(os.path.expanduser(args.feed)) if args.feed else None
     )
+    CONFIG["artifacts_root"] = os.path.abspath(
+        os.path.expanduser(args.artifacts_root))
 
     # SECURITY: bind loopback only. Never expose this to the network.
     host = "127.0.0.1"

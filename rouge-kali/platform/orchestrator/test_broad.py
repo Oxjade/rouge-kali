@@ -7,8 +7,10 @@ execution uses SimulatedExecutor.
 Run from platform/ with:
     python3 -m unittest orchestrator.test_broad
 """
+import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -135,6 +137,19 @@ class TestBroadLoop(unittest.TestCase):
                            max_rounds=8, authorized=True, enrich_cve=False,
                            broad=True)
         self.assertIn("masscan", [h["tool"] for h in summary["history"]])
+
+    def test_feed_lines_written(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        feed = os.path.join(d, "feed.log")
+        g = _domain_graph()
+        run_loop(g, REGISTRY, SimulatedExecutor(self._canned()),
+                 max_rounds=6, authorized=False, enrich_cve=False,
+                 broad=True, feed_path=feed)
+        self.assertTrue(os.path.isfile(feed))
+        text = open(feed).read()
+        self.assertIn("amass", text)
+        self.assertIn("round", text)
 
 
 if __name__ == "__main__":

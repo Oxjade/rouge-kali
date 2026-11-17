@@ -192,7 +192,8 @@
     token:         "#ff5fa2",
     finding:       "#ff8c00",
     cve:           "#ff6b4a",
-    source_function:"#7f8c8d"
+    source_function:"#7f8c8d",
+    artifact:      "#9aa7b1"
   };
   var DEFAULT_COLOR = "#8a9a92";
   function colorFor(t) { return TYPE_COLORS[t] || DEFAULT_COLOR; }
@@ -204,7 +205,8 @@
   // ---- legend ------------------------------------------------------------
   (function buildLegend() {
     var order = ["host","domain","subdomain","service","port","endpoint",
-                 "parameter","user","credential","finding","cve","source_function"];
+                 "parameter","user","credential","finding","cve","source_function",
+                 "artifact"];
     var html = "";
     order.forEach(function (t) {
       html += '<div class="legend-row"><span class="swatch" style="background:'
@@ -261,6 +263,7 @@
       { selector: 'node[type="credential"]',style: { "shape": "diamond", "width": 30, "height": 30 } },
       { selector: 'node[type="finding"]',style: { "shape": "star", "width": 34, "height": 34 } },
       { selector: 'node[type="cve"]',    style: { "shape": "vee", "width": 30, "height": 30 } },
+      { selector: 'node[type="artifact"]', style: { "shape": "round-rectangle", "width": 30, "height": 22, "border-style": "dashed" } },
 
       // finding status styling
       {
@@ -360,6 +363,13 @@
       html += '<div class="k">tool</div><div class="v">' + esc(d.source_tool) + "</div>";
     if (d.first_seen)
       html += '<div class="k">seen</div><div class="v">' + esc(d.first_seen) + "</div>";
+    if (d.type === "artifact" && props.output) {
+      html += '<div class="k">output</div><div class="v"><a href="/api/artifact?path='
+        + encodeURIComponent(props.output) + '" target="_blank" rel="noopener">view output</a></div>';
+    }
+    if (d.type === "artifact" && props.path) {
+      html += '<div class="k">file</div><div class="v">' + esc(props.path) + "</div>";
+    }
     html += "</div>";
     html += '<div class="k" style="color:var(--fg-dim);font-size:10px;letter-spacing:1px">PROPS</div>';
     html += '<pre class="props">' + esc(JSON.stringify(props, null, 2)) + "</pre>";
