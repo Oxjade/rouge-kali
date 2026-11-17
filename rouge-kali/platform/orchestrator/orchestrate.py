@@ -77,13 +77,24 @@ class _SafeDict(dict):
 # Loading
 # ---------------------------------------------------------------------------
 def load_registry(path):
-    """Load tools/registry.json -> {name: tool_entry}. Missing file -> {}."""
-    try:
-        with open(path, "r", encoding="utf-8") as fh:
-            data = json.load(fh)
-    except FileNotFoundError:
-        return {}
-    return {t["name"]: t for t in data.get("tools", [])}
+    """Load tools/registry.json plus, if present, a sibling
+    registry.generated.json (written by the Rust `toolsmith` from the tools
+    actually installed on this box) -> {name: tool_entry}.
+
+    The curated base registry is authoritative; generated entries only fill
+    gaps for tools the base does not already describe. Missing files -> {}."""
+    def _read(p):
+        try:
+            with open(p, "r", encoding="utf-8") as fh:
+                return {t["name"]: t for t in json.load(fh).get("tools", [])}
+        except FileNotFoundError:
+            return {}
+    base = _read(path)
+    generated = _read(os.path.join(os.path.dirname(os.path.abspath(path)),
+                                   "registry.generated.json"))
+    merged = dict(generated)
+    merged.update(base)  # base (curated) wins over generated
+    return merged
 
 
 def _tool_meta(registry, name):
