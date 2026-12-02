@@ -62,6 +62,7 @@ continue where the last left off.
 | RCE verification oracle | `platform/rce/` | Maps a suspected bug to a confirming Kali tool; gated behind `--authorized` |
 | Auditor engine | `auditor/` | 1,346-item checklist + 131-vector static audit (Track B/C depth) |
 | Structure probe | `contract-probe/` | Read-only contract structure mapping feeding the audit tracks |
+| Red-team playbooks | `references/redteam/` + `platform/redteam/` | 79 fused claude-red methodology skills (AD, web, cloud, exploit-dev…); the bridge surfaces the right playbook per whiteboard node/finding |
 
 Safety: dry-run by default, `scope:"out"` nodes are never touched, and every
 intrusive action requires an explicit `--authorized` flag. Build/run details and
