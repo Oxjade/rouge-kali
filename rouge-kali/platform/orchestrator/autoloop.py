@@ -495,6 +495,26 @@ def main(argv=None):
     summary["findings"] = len(graph.nodes_by_type("finding"))
     _print_trace(summary, before_counts)
     _print_summary(summary, before_counts)
+
+    # Maintain the durable engagement TODO: executed actions -> done,
+    # unconfirmed findings -> pending "verify" items. Written next to the
+    # whiteboard so the next run (any model) picks up exactly what's left.
+    try:
+        from orchestrator.todo import todo_from_run
+        target = graph.to_dict().get("target", "target")
+        todo = todo_from_run(graph, summary, target=target)
+        state = Path(args.state_dir) / target
+        todo.save(str(state / "todo.json"))
+        todo.save_markdown(str(state / "todo.md"))
+        pend = len(todo.pending())
+        print("")
+        print(" TODO: {} item(s) still pending -> {}".format(
+            pend, str(state / "todo.md")))
+        if pend:
+            print(" Rouge-kali always works its TODO: run again to continue,")
+            print(" or verify pending findings with `python3 -m rce.verify`.")
+    except Exception as exc:  # noqa: BLE001 -- never fail the run over the todo
+        print(" [warn] could not write engagement todo: {}".format(exc))
     return 0
 
 

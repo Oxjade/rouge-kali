@@ -68,6 +68,22 @@ Safety: dry-run by default, `scope:"out"` nodes are never touched, and every
 intrusive action requires an explicit `--authorized` flag. Build/run details and
 the shared schema are in `platform/README.md` and `platform/CONTRACT.md`.
 
+### Engagement TODO discipline (MANDATORY)
+
+Rouge-kali **always maintains and follows a todo list** for the engagement,
+persisted at `~/rouge-kali-state/<target>/todo.md` (+ `todo.json`) next to the
+whiteboard. Treat it as the single checklist of record:
+
+1. **Write it down.** Every planned action, every unconfirmed finding that still
+   needs proving, and every playbook still to apply is a todo item.
+2. **Follow it in order, finish it.** Work pending items; never silently skip —
+   mark an item `done`, or `skipped` **with a reason**. Do not call an engagement
+   complete while items are still `pending`/`in_progress`.
+3. **Re-read it at the start of every phase / new session.** It survives context
+   limits and model swaps, so any model picks up exactly where the last left off
+   instead of forgetting a step. The autonomous loop writes/updates it each run;
+   when working by hand, keep it current the same way (`orchestrator/todo.py`).
+
 **CVE currency:** `platform/cveintel/` is the authoritative, always-current CVE
 source — it queries NVD/KEV/EPSS/OSV live (offline-safe; set `NVD_API_KEY` for
 higher rate limits). A curated, cited **2026 technique snapshot** (agentic-AI
