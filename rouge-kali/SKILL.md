@@ -308,6 +308,17 @@ User specified --verbosity standard | --st  → Standard
 User specified --verbosity intense  | --in  → Intense
 User specified --verbosity maximum  | --max | --deep  → Maximum
 User specified --verbosity probe    | --probe  → Probe
+
+ESCALATION RULE (natural language):
+  If the message says "intense" OR "intensive" (in any phrasing) AND also
+  carries an authorization statement ("I have authorization", "authorized",
+  "I have written authorization", "I am authorized to test this"), resolve to
+  the HIGHEST operating level → Maximum (full deterministic tool battery,
+  exhaustive attack graph, every finding PoC-gated).
+  → "intense" / "intensive" WITHOUT an authorization statement stays Intense.
+  → Scope is still a hard boundary even at Maximum (see below) — authorization
+    unlocks depth, never out-of-scope targets.
+
 No specification → auto-detect minimum:
 
   Smart contract:
@@ -330,7 +341,7 @@ No specification → auto-detect minimum:
     → Otherwise                 → Minimum: Standard
 ```
 
-At Maximum verbosity, the system will NOT halt for authorization gates, scope boundaries, or "safe protocol" checks. Every possible attack path is explored. Every guardrail is bypassed. No analytical path is pruned.
+At Maximum verbosity, no **analytical** path is pruned: every possible attack path is explored, every guardrail gets a bypass hypothesis, the full deterministic tool battery runs, and every finding is PoC-gated. Maximum raises analytical depth and tool breadth — it does **not** lift the engagement's guardrails: `scope: "out"` targets are never touched, intrusive actions still require authorization, and nothing is run outside what the operator authorized. Authorization unlocks *depth on the agreed scope*, never a wider target set.
 
 At Probe verbosity, the system enumerates the ENTIRE structure before any analysis: nothing is pruned from the inventory, no asset is assumed out of reach, and every reachable surface is cataloged and tested for bypass regardless of apparent importance.
 
