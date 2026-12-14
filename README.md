@@ -1,5 +1,3 @@
-English | [简体中文](README.zh.md)
-
 # Rogue Kali
 
 > **Autonomous Vulnerability Discovery · Threat Emulation · Smart Contract Auditing**

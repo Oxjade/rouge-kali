@@ -52,6 +52,7 @@ continue where the last left off.
 
 | Component | Path | Role |
 |---|---|---|
+| **Deterministic pipeline (default driver)** | `platform/pipeline.py` + `platform/batteries.py` | Fixed `ENUMERATE → PROBE → TEST → CVE → POC → CONFIRM` controller: runs the full per-node tool battery itself, writes `run-manifest.json`, same step trace every run on any model (or none). The control path is NOT the LLM. |
 | Engagement graph (whiteboard) | `platform/core/` | Hosts, services, creds, findings, code — nodes + edges |
 | Tool registry + parsers | `platform/tools/` | Enumerate installed Kali tools; nmap/httpx/nuclei/ffuf → graph |
 | Tool-smith (Rust) | `platform/toolsmith/` | Scans the box; generates a skill doc + registry entry per installed tool (incl. headless wiring for Ghidra/Burp/RE tools) |
@@ -67,6 +68,27 @@ continue where the last left off.
 Safety: dry-run by default, `scope:"out"` nodes are never touched, and every
 intrusive action requires an explicit `--authorized` flag. Build/run details and
 the shared schema are in `platform/README.md` and `platform/CONTRACT.md`.
+
+### Consistency contract (MANDATORY)
+
+Coverage and repeatability are properties of the **controller**, not the model.
+Drive engagements with the deterministic pipeline, which keeps the LLM out of the
+control path (the 2026 field consensus — fully LLM-driven pentests measurably
+under-perform controller-enforced ones):
+
+```bash
+python3 -m pipeline --graph ~/rouge-kali-state/<target>/graph.json   # dry-run: the fixed plan
+python3 -m pipeline --run --authorized --src /path/to/code           # execute the full battery
+```
+
+- It runs `ENUMERATE → PROBE → TEST → CVE → POC → CONFIRM` in fixed order, the
+  full tool battery against **every** in-scope node, and in TEST pulls **every
+  installed category-appropriate tool** from the registry (full Kali utilization).
+- Same graph + registry → **identical step trace** (`run-manifest.json`), on any
+  model or none. The model is optional, for judgment only — never for what runs.
+- Passive phases (ENUMERATE/PROBE) run freely; TEST/POC/CONFIRM need
+  `--authorized`; `scope:"out"` is never touched; findings carry an exact
+  tool-output evidence slice and only reach `confirmed` through the oracle.
 
 ### Engagement TODO discipline (MANDATORY)
 
