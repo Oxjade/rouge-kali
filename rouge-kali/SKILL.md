@@ -77,13 +77,27 @@ control path (the 2026 field consensus — fully LLM-driven pentests measurably
 under-perform controller-enforced ones):
 
 ```bash
-python3 -m pipeline --graph ~/rouge-kali-state/<target>/graph.json   # dry-run: the fixed plan
-python3 -m pipeline --run --authorized --src /path/to/code           # execute the full battery
+python3 -m pipeline --graph ~/rouge-kali-state/<target>/graph.json \
+    --src /path/to/microservices --spec openapi.json --spec-dir ./specs   # dry-run plan
+python3 -m pipeline --run --authorized --src /path/to/microservices --spec-dir ./specs
 ```
 
 - It runs `ENUMERATE → PROBE → TEST → CVE → POC → CONFIRM` in fixed order, the
   full tool battery against **every** in-scope node, and in TEST pulls **every
   installed category-appropriate tool** from the registry (full Kali utilization).
+- **Exhaustive endpoint discovery (MANDATORY).** ENUMERATE ingests endpoints from
+  **every** source, not just crawling — so microservice/API-gateway endpoints are
+  never missed: declared routes in source (`--src`, via `endpoints/route_extract`,
+  across Express/FastAPI/Flask/Django/Spring/Go/Rails/ASP.NET/Laravel/NestJS), API
+  specs (`--spec`/`--spec-dir`: OpenAPI/Swagger/Postman/GraphQL), and mined JS
+  bundles (`--js-dir`). Every discovered endpoint becomes a node and goes through
+  the per-endpoint battery.
+- **Endpoint coverage gate (MANDATORY).** After TEST, the controller proves **every
+  endpoint node was actually touched**. Any `untested` or `skipped-only` (tool
+  missing) endpoint is a GAP → the run is marked **INCOMPLETE**, the gap is written
+  to `coverage.md`/`coverage.json` and added to the TODO. An engagement is not done
+  while any endpoint is uncovered. Feed specs/source for internal services so their
+  endpoints are in scope.
 - Same graph + registry → **identical step trace** (`run-manifest.json`), on any
   model or none. The model is optional, for judgment only — never for what runs.
 - Passive phases (ENUMERATE/PROBE) run freely; TEST/POC/CONFIRM need

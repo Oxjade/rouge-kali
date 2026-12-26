@@ -61,7 +61,7 @@ def _battery_tools(phase, node, registry, augment):
 class Controller(object):
     def __init__(self, graph, registry, executor, *, authorized=False, src=None,
                  api_key=None, state_dir=None, dry_run=True, enrich_cve=True,
-                 augment=True, graph_path=None):
+                 augment=True, graph_path=None, specs=None, spec_dir=None, js_dir=None):
         self.g = graph
         self.registry = registry
         self.executor = executor
@@ -72,11 +72,15 @@ class Controller(object):
         self.enrich_cve = bool(enrich_cve)
         self.augment = bool(augment)
         self.graph_path = graph_path
+        self.specs = list(specs or [])   # OpenAPI/Swagger/Postman/GraphQL spec files
+        self.spec_dir = spec_dir         # dir to scan for specs
+        self.js_dir = js_dir             # dir of fetched JS bundles to mine
         self.target = graph.to_dict().get("target", "target")
         self.state = Path(state_dir) if state_dir else (STATE_ROOT / self.target)
         self.manifest = []           # the deterministic step trace
         self.seen = set()            # (phase, tool, node_id)
         self.todo = EngagementTodo(target=self.target)
+        self.coverage = None         # endpoint coverage report (filled after the run)
 
     # -- helpers ----------------------------------------------------------
     def _in_scope_sorted(self):
@@ -135,6 +139,56 @@ class Controller(object):
         self._save()
         self._record(phase, tool, node_id, "ran", command=action["command"],
                      added=(len(nodes), len(edges)))
+
+    # -- endpoint ingestion (ENUMERATE) -----------------------------------
+    def _ingest_endpoints(self):
+        """Exhaustively pull endpoints that crawling misses — source routes,
+        API specs, JS bundles — so microservice/gateway endpoints become nodes
+        and the TEST battery hits them. Local/passive: runs in dry-run too."""
+        def _merge(tool, parsed, detail=None):
+            n = parsed.get("nodes", []) if parsed else []
+            e = parsed.get("edges", []) if parsed else []
+            self.g.merge({"nodes": n, "edges": e})
+            self._save()
+            self._record("enumerate", tool, None, "ran",
+                         detail or "ingested {} endpoint node(s)".format(len(n)),
+                         added=(len(n), len(e)))
+
+        # 1) declared routes in a source tree (microservice endpoints)
+        if self.src:
+            try:
+                from endpoints.route_extract import extract_routes
+                _merge("route-extract", extract_routes(self.src))
+            except Exception as exc:  # noqa: BLE001
+                self._record("enumerate", "route-extract", None, "skipped",
+                             "unavailable: {}".format(exc))
+        # 2) API specs (OpenAPI/Swagger/Postman/GraphQL)
+        spec_files = list(self.specs)
+        if self.spec_dir and os.path.isdir(self.spec_dir):
+            for r, _d, fs in os.walk(self.spec_dir):
+                for f in fs:
+                    if f.lower().endswith((".json", ".yaml", ".yml", ".graphql", ".gql")):
+                        spec_files.append(os.path.join(r, f))
+        if spec_files:
+            try:
+                from endpoints.spec_ingest import ingest_path
+                for sf in sorted(set(spec_files)):
+                    try:
+                        _merge("spec-ingest", ingest_path(sf), "spec: " + os.path.basename(sf))
+                    except Exception as exc:  # noqa: BLE001
+                        self._record("enumerate", "spec-ingest", None, "skipped",
+                                     "{}: {}".format(os.path.basename(sf), exc))
+            except Exception as exc:  # noqa: BLE001
+                self._record("enumerate", "spec-ingest", None, "skipped",
+                             "unavailable: {}".format(exc))
+        # 3) JS bundles already fetched to disk
+        if self.js_dir and os.path.isdir(self.js_dir):
+            try:
+                from endpoints.js_mine import mine_dir
+                _merge("js-mine", mine_dir(self.js_dir))
+            except Exception as exc:  # noqa: BLE001
+                self._record("enumerate", "js-mine", None, "skipped",
+                             "unavailable: {}".format(exc))
 
     # -- special phases ---------------------------------------------------
     def _phase_cve(self):
@@ -203,7 +257,13 @@ class Controller(object):
     # -- the run ----------------------------------------------------------
     def run(self):
         for phase in PHASES:
-            if phase == "cve":
+            if phase == "enumerate":
+                # discover endpoints first (specs/source/js), then the node battery
+                self._ingest_endpoints()
+                for node in self._in_scope_sorted():
+                    for tool in _battery_tools(phase, node, self.registry, self.augment):
+                        self._run_action(phase, tool, node)
+            elif phase == "cve":
                 self._phase_cve()
             elif phase == "poc":
                 self._phase_poc()
@@ -214,7 +274,24 @@ class Controller(object):
                     for tool in _battery_tools(phase, node, self.registry, self.augment):
                         self._run_action(phase, tool, node)
             self._write_artifacts()
+        self._coverage_gate()
+        self._write_artifacts()
         return self.summary()
+
+    def _coverage_gate(self):
+        """Every endpoint must have been touched by TEST. Flag any that weren't."""
+        try:
+            from endpoints.coverage import endpoint_coverage
+        except Exception:
+            return
+        cov = endpoint_coverage(self.g, self.manifest)
+        self.coverage = cov
+        for g in cov["gaps"]:
+            self.todo.add(
+                "UNCOVERED endpoint — must test: {}".format(g["id"]),
+                phase="test", item_id="cover-" + g["id"], status="pending",
+                reason="{} (service {}, via {})".format(
+                    g["coverage"], g.get("service") or "?", g.get("source") or "?"))
 
     def _write_artifacts(self):
         try:
@@ -225,6 +302,15 @@ class Controller(object):
                            "steps": self.manifest}, fh, indent=1)
             self.todo.save(str(self.state / "todo.json"))
             self.todo.save_markdown(str(self.state / "todo.md"))
+            if self.coverage is not None:
+                with open(str(self.state / "coverage.json"), "w", encoding="utf-8") as fh:
+                    json.dump(self.coverage, fh, indent=1)
+                try:
+                    from endpoints.coverage import render_md
+                    with open(str(self.state / "coverage.md"), "w", encoding="utf-8") as fh:
+                        fh.write(render_md(self.coverage, self.target))
+                except Exception:
+                    pass
         except Exception:
             pass
 
@@ -235,6 +321,8 @@ class Controller(object):
         return {"target": self.target, "steps": len(self.manifest),
                 "by_status": by_status, "manifest": self.manifest,
                 "findings": len(self.g.nodes_by_type("finding")),
+                "coverage": self.coverage,
+                "complete": (self.coverage or {}).get("complete", True),
                 "state_dir": str(self.state)}
 
 
@@ -257,7 +345,17 @@ def _print(summary, dry_run):
             s["status"], s["tool"], (s["node"] or "-")[:28], s.get("detail") or ""))
     print("\n" + "-" * 72)
     print(" steps: {}  |  {}".format(summary["steps"], summary["by_status"]))
-    print(" manifest + todo: {}".format(summary["state_dir"]))
+    cov = summary.get("coverage")
+    if cov is not None:
+        print(" ENDPOINT COVERAGE: {}/{} touched — {}".format(
+            cov["covered"], cov["total"],
+            "COMPLETE" if cov["complete"] else "INCOMPLETE ({} gap(s))".format(len(cov["gaps"]))))
+        for g in cov["gaps"][:20]:
+            print("   ! UNCOVERED {}  (service {}, via {}) — {}".format(
+                g["id"], g.get("service") or "?", g.get("source") or "?", g["coverage"]))
+        if len(cov["gaps"]) > 20:
+            print("   ... +{} more (see coverage.md)".format(len(cov["gaps"]) - 20))
+    print(" manifest + todo + coverage: {}".format(summary["state_dir"]))
     print(" Same graph + registry -> identical step trace, any model or none.")
 
 
@@ -267,7 +365,12 @@ def main(argv=None):
     ap.add_argument("--registry", default=str(DEFAULT_REGISTRY))
     ap.add_argument("--run", action="store_true", help="execute (default: dry-run plan)")
     ap.add_argument("--authorized", action="store_true", help="allow intrusive phases")
-    ap.add_argument("--src", default=None, help="source tree for the POC code-graph pass")
+    ap.add_argument("--src", default=None,
+                    help="source tree: code-graph taint AND microservice route extraction")
+    ap.add_argument("--spec", action="append", default=[],
+                    help="API spec file (OpenAPI/Swagger/Postman/GraphQL); repeatable")
+    ap.add_argument("--spec-dir", default=None, help="dir to scan for API specs")
+    ap.add_argument("--js-dir", default=None, help="dir of fetched JS bundles to mine for endpoints")
     ap.add_argument("--state-dir", default=None)
     ap.add_argument("--no-cve", action="store_true")
     ap.add_argument("--no-augment", action="store_true",
@@ -287,6 +390,7 @@ def main(argv=None):
         state_dir=args.state_dir, dry_run=not args.run,
         enrich_cve=not args.no_cve, augment=not args.no_augment,
         graph_path=args.graph if args.run else None,
+        specs=args.spec, spec_dir=args.spec_dir, js_dir=args.js_dir,
     )
     _print(summary, dry_run=not args.run)
     return 0
