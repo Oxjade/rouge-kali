@@ -41,8 +41,11 @@ def _targetable(meta):
     return "{target}" in inv and "<" not in inv
 
 
-def _battery_tools(phase, node, registry, augment):
-    """Ordered, de-duplicated tool list for (phase, node) — deterministic."""
+def _battery_tools(phase, node, registry, augment, augment_limit=12):
+    """Ordered, de-duplicated tool list for (phase, node) — deterministic.
+    augment_limit caps how many extra registry tools TEST pulls per node; at
+    maximum intensity it is effectively uncapped (every category-appropriate
+    installed tool runs — nothing held back)."""
     tools = []
     for (p, applies, toollist, _intrusive) in BATTERIES:
         if p == phase and applies(node):
@@ -50,7 +53,7 @@ def _battery_tools(phase, node, registry, augment):
                 if t not in tools:
                     tools.append(t)
     if phase == "test" and augment and node.get("type") in AUGMENT_TEST_TYPES:
-        extra = suggest_tools(node, registry, limit=12, installed_only=True)
+        extra = suggest_tools(node, registry, limit=augment_limit, installed_only=True)
         for e in sorted(extra, key=lambda x: x["tool"]):
             t = e["tool"]
             if t not in tools:
@@ -61,7 +64,8 @@ def _battery_tools(phase, node, registry, augment):
 class Controller(object):
     def __init__(self, graph, registry, executor, *, authorized=False, src=None,
                  api_key=None, state_dir=None, dry_run=True, enrich_cve=True,
-                 augment=True, graph_path=None, specs=None, spec_dir=None, js_dir=None):
+                 augment=True, graph_path=None, specs=None, spec_dir=None, js_dir=None,
+                 intensity="standard"):
         self.g = graph
         self.registry = registry
         self.executor = executor
@@ -70,7 +74,14 @@ class Controller(object):
         self.api_key = api_key
         self.dry_run = bool(dry_run)
         self.enrich_cve = bool(enrich_cve)
-        self.augment = bool(augment)
+        # Intensity controls THOROUGHNESS only (never scope/authorization/proof).
+        # intense/maximum = hold nothing back: full registry battery per node,
+        # auto-discover specs in the source tree, no caps.
+        self.intensity = str(intensity or "standard").lower()
+        self._exhaustive = self.intensity in ("intense", "maximum")
+        self.augment = True if self._exhaustive else bool(augment)
+        self.augment_limit = {"standard": 12, "intense": 40, "maximum": 1000}.get(
+            self.intensity, 12)
         self.graph_path = graph_path
         self.specs = list(specs or [])   # OpenAPI/Swagger/Postman/GraphQL spec files
         self.spec_dir = spec_dir         # dir to scan for specs
@@ -164,10 +175,19 @@ class Controller(object):
                              "unavailable: {}".format(exc))
         # 2) API specs (OpenAPI/Swagger/Postman/GraphQL)
         spec_files = list(self.specs)
+        spec_roots = []
         if self.spec_dir and os.path.isdir(self.spec_dir):
-            for r, _d, fs in os.walk(self.spec_dir):
+            spec_roots.append(self.spec_dir)
+        # intense/maximum: auto-hunt specs in the source tree too (no flag needed)
+        if self._exhaustive and self.src and os.path.isdir(self.src):
+            spec_roots.append(self.src)
+        for sroot in spec_roots:
+            for r, _d, fs in os.walk(sroot):
                 for f in fs:
-                    if f.lower().endswith((".json", ".yaml", ".yml", ".graphql", ".gql")):
+                    low = f.lower()
+                    if low.endswith((".graphql", ".gql")) or (
+                            low.endswith((".json", ".yaml", ".yml")) and
+                            any(k in low for k in ("openapi", "swagger", "api", "postman", "spec"))):
                         spec_files.append(os.path.join(r, f))
         if spec_files:
             try:
@@ -261,7 +281,7 @@ class Controller(object):
                 # discover endpoints first (specs/source/js), then the node battery
                 self._ingest_endpoints()
                 for node in self._in_scope_sorted():
-                    for tool in _battery_tools(phase, node, self.registry, self.augment):
+                    for tool in _battery_tools(phase, node, self.registry, self.augment, self.augment_limit):
                         self._run_action(phase, tool, node)
             elif phase == "cve":
                 self._phase_cve()
@@ -271,7 +291,7 @@ class Controller(object):
                 self._phase_confirm()
             else:
                 for node in self._in_scope_sorted():
-                    for tool in _battery_tools(phase, node, self.registry, self.augment):
+                    for tool in _battery_tools(phase, node, self.registry, self.augment, self.augment_limit):
                         self._run_action(phase, tool, node)
             self._write_artifacts()
         self._coverage_gate()
@@ -319,6 +339,7 @@ class Controller(object):
         for s in self.manifest:
             by_status[s["status"]] = by_status.get(s["status"], 0) + 1
         return {"target": self.target, "steps": len(self.manifest),
+                "intensity": self.intensity,
                 "by_status": by_status, "manifest": self.manifest,
                 "findings": len(self.g.nodes_by_type("finding")),
                 "coverage": self.coverage,
@@ -332,7 +353,8 @@ def run_pipeline(graph, registry, executor=None, **kw):
 
 def _print(summary, dry_run):
     print("=" * 72)
-    print(" DETERMINISTIC PIPELINE  (target: {})".format(summary["target"]))
+    print(" DETERMINISTIC PIPELINE  (target: {}, intensity: {})".format(
+        summary["target"], summary.get("intensity", "standard")))
     print(" {}".format("DRY-RUN — fixed plan, nothing executed." if dry_run
                         else "EXECUTED."))
     print("=" * 72)
@@ -373,6 +395,11 @@ def main(argv=None):
     ap.add_argument("--js-dir", default=None, help="dir of fetched JS bundles to mine for endpoints")
     ap.add_argument("--state-dir", default=None)
     ap.add_argument("--no-cve", action="store_true")
+    ap.add_argument("--intensity", choices=["standard", "intense", "maximum"],
+                    default="standard",
+                    help="thoroughness profile. intense/maximum = hold nothing back: "
+                         "full registry battery per node, auto-discover specs in --src, "
+                         "no caps. Scope/authorization/proof still apply.")
     ap.add_argument("--no-augment", action="store_true",
                     help="TEST uses only the named battery, not the full registry")
     ap.add_argument("--api-key", default=os.environ.get("NVD_API_KEY"))
@@ -391,6 +418,7 @@ def main(argv=None):
         enrich_cve=not args.no_cve, augment=not args.no_augment,
         graph_path=args.graph if args.run else None,
         specs=args.spec, spec_dir=args.spec_dir, js_dir=args.js_dir,
+        intensity=args.intensity,
     )
     _print(summary, dry_run=not args.run)
     return 0

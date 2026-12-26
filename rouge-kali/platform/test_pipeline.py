@@ -92,5 +92,17 @@ class PipelineTests(unittest.TestCase):
         self.assertGreaterEqual(n_aug, n_no)
 
 
+    def test_intensity_maximum_is_exhaustive_and_scoped(self):
+        # maximum: full-force thoroughness, but scope still binds.
+        mx = pipeline.run_pipeline(_graph(), REG, None, dry_run=True, intensity="maximum")
+        std = pipeline.run_pipeline(_graph(), REG, None, dry_run=True, intensity="standard")
+        n_mx = len([s for s in mx["manifest"] if s["phase"] == "test"])
+        n_std = len([s for s in std["manifest"] if s["phase"] == "test"])
+        self.assertGreaterEqual(n_mx, n_std)          # holds nothing back
+        self.assertEqual(mx["intensity"], "maximum")
+        # scope is NOT removed by intensity: out-of-scope node still untouched
+        self.assertFalse(any(s["node"] == "host:198.51.100.7" for s in mx["manifest"]))
+
+
 if __name__ == "__main__":
     unittest.main()

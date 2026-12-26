@@ -77,10 +77,19 @@ control path (the 2026 field consensus — fully LLM-driven pentests measurably
 under-perform controller-enforced ones):
 
 ```bash
-python3 -m pipeline --graph ~/rouge-kali-state/<target>/graph.json \
-    --src /path/to/microservices --spec openapi.json --spec-dir ./specs   # dry-run plan
-python3 -m pipeline --run --authorized --src /path/to/microservices --spec-dir ./specs
+# "intense, I have authorization" == this, fully automatic, nothing held back:
+python3 -m pipeline --run --authorized --intensity maximum \
+    --src /path/to/microservices --spec-dir ./specs
 ```
+
+**"intense" / "intensive" (with authorization) → `--intensity maximum`, automatically.**
+Maximum intensity = hold nothing back on thoroughness: the full installed-tool
+battery against every node (no caps), auto-discovery of API specs inside `--src`,
+every phase run straight through on one up-front authorization. Intensity changes
+**thoroughness only** — it never relaxes the three hard lines below: `scope:"out"`
+is still never touched, intrusive phases still require `--authorized`, and nothing
+is a confirmed finding without proof. (Out-of-scope testing, not thoroughness, is
+what ends engagements — so scope stays.)
 
 - It runs `ENUMERATE → PROBE → TEST → CVE → POC → CONFIRM` in fixed order, the
   full tool battery against **every** in-scope node, and in TEST pulls **every
